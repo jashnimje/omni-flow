@@ -31,6 +31,8 @@ Then compile and upload for your board:
 arduino-cli compile --fqbn <fqbn> --upload --port /dev/cu.usbmodem1101 firmware/omniflow_node
 ```
 
+The Android app flashes a board on the phone's USB itself. An ESP32, ESP8266 or Uno is written over its serial port. A Pico W is written as a file: hold BOOTSEL while plugging it in through a USB OTG adapter, pick its RPI-RP2 drive in the folder picker, and the app copies `pico_w.uf2` there after checking it against the SHA-256 in `firmware.json`, which `tool/firmware_assets.dart` writes beside the images.
+
 ## Set up
 
 Plug the board in over USB and run `omni board setup <port>`. These commands set the board up, are kept in flash, and are taken only over USB:

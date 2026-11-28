@@ -38,6 +38,11 @@ enum PinMode {
 /// An `out` pin with `"invert": true` is active low, for a relay module that
 /// switches on at LOW: its state stays true for on, and the pin is driven to
 /// the opposite level.
+///
+/// `"kind"` names the part wired to the pin, one of [boardPinKinds], so its
+/// events read as that part's: a `motion` sensor's `pressed` is "motion
+/// seen" and a `contact` (a reed switch) reports "closed" and "opened". A
+/// pin with no kind, as every board set up before it, reads as a button.
 class BoardPin {
   const BoardPin({
     required this.name,
@@ -46,6 +51,7 @@ class BoardPin {
     this.watchMs,
     this.watchDelta = 0,
     this.invert = false,
+    this.kind,
   });
 
   final String name;
@@ -56,6 +62,9 @@ class BoardPin {
   final int? watchMs;
   final int watchDelta;
   final bool invert;
+
+  /// The part wired to the pin, one of [boardPinKinds], or null.
+  final String? kind;
 
   /// The device state value for a raw reading: a bool for a digital input or
   /// an output, the number itself for everything else.
@@ -121,11 +130,25 @@ class BoardPin {
       CapabilitySpec(
         id: key,
         type: CapabilityType.event,
-        label: key.replaceAll('.', ' '),
+        label: _eventLabel(key),
         params: const {},
         command: null,
       ),
   ];
+
+  /// "button pressed", "motion seen", "front door opened".
+  String _eventLabel(String key) {
+    final event = key.substring(name.length + 1);
+    final words = name.replaceAll('_', ' ');
+    final subject = words.contains('motion') ? words : '$words motion';
+    return switch ((kind, event)) {
+      ('motion', 'pressed') => '$subject seen',
+      ('motion', 'released') => '$subject stopped',
+      ('contact', 'pressed') => '$words closed',
+      ('contact', 'released') => '$words opened',
+      _ => key.replaceAll('.', ' '),
+    };
+  }
 
   Map<String, Object?> toJson() => {
     'pin': pin,
@@ -135,8 +158,23 @@ class BoardPin {
     if ((mode.isDigitalInput || mode == PinMode.output) &&
         invert != (mode == PinMode.inputPullup))
       'invert': invert,
+    'kind': ?kind,
   };
 }
+
+/// The parts a pin's `kind` names: a PIR motion sensor, a button, a door or
+/// window contact (reed switch), a relay, a buzzer, an LED, a servo and a
+/// light sensor (an LDR on an analog pin).
+const boardPinKinds = [
+  'motion',
+  'button',
+  'contact',
+  'relay',
+  'buzzer',
+  'led',
+  'servo',
+  'light',
+];
 
 final _pinName = RegExp(r'^[a-z][a-z0-9_]*$');
 
@@ -229,6 +267,15 @@ List<BoardPin> parseBoardPins(Object? json, {Set<String> reserved = const {}}) {
         ),
       );
     }
+    final kind = spec['kind'];
+    if (kind != null && !boardPinKinds.contains(kind)) {
+      issues.add(
+        ValidationIssue(
+          '$path.kind',
+          'must be one of ${boardPinKinds.join(', ')}',
+        ),
+      );
+    }
     pins.add(
       BoardPin(
         name: name,
@@ -237,6 +284,7 @@ List<BoardPin> parseBoardPins(Object? json, {Set<String> reserved = const {}}) {
         watchMs: watchMs,
         watchDelta: watchDelta,
         invert: invert is bool ? invert : mode == PinMode.inputPullup,
+        kind: kind is String ? kind : null,
       ),
     );
   }

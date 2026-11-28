@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import '../manifest/capability.dart';
 import '../manifest/driver_manifest.dart';
 
@@ -9,7 +11,15 @@ import '../manifest/driver_manifest.dart';
 /// Placeholder kinds: `person` (a person id), `tag` (a tag id), `sensor`
 /// (`thing.key` of a reading), `toggle` (`thing.action` of an on/off
 /// capability), `toggles` (a list of those), `time` (`HH:MM`) and
-/// `duration` (milliseconds).
+/// `duration` (milliseconds). The board part templates also take `event`
+/// (`thing.key` of an event), `level` and `color_temp` (`thing.action` of a
+/// brightness or white warmth capability), `number`, `text`, and `flag`, a
+/// global variable the rule keeps for itself, which [fillTemplate] names
+/// when no value is given.
+///
+/// An optional placeholder may be left out. Every step or condition that
+/// names one that was left out is dropped, and a list of them left empty by
+/// that (an `onlyIf` with only a time window) goes too.
 class RuleTemplate {
   const RuleTemplate({
     required this.id,
@@ -48,7 +58,13 @@ class RuleTemplate {
 }
 
 class TemplatePlaceholder {
-  const TemplatePlaceholder(this.key, this.label, this.kind, {this.fallback});
+  const TemplatePlaceholder(
+    this.key,
+    this.label,
+    this.kind, {
+    this.fallback,
+    this.optional = false,
+  });
 
   final String key;
   final String label;
@@ -57,6 +73,9 @@ class TemplatePlaceholder {
   /// The value used when none is given.
   final Object? fallback;
 
+  /// Whether it may be left out, which drops what names it.
+  final bool optional;
+
   bool get isList => kind == 'toggles';
 
   Map<String, Object?> toJson() => {
@@ -64,6 +83,7 @@ class TemplatePlaceholder {
     'label': label,
     'kind': kind,
     'default': ?fallback,
+    if (optional) 'optional': true,
   };
 }
 
@@ -304,6 +324,214 @@ const ruleTemplates = <RuleTemplate>[
   ),
 ];
 
+/// What a light turned on by a part sets as well, when its placeholders are
+/// given: the brightness and the white warmth.
+const _lightSettings = [
+  {
+    'do': '<level>',
+    'params': {'value': '<brightness>'},
+  },
+  {
+    'do': '<warmth_control>',
+    'params': {'value': '<warmth>'},
+  },
+];
+
+const _lightPlaceholders = [
+  TemplatePlaceholder('light', 'Light', 'toggle'),
+  TemplatePlaceholder('from', 'From', 'time', optional: true),
+  TemplatePlaceholder('to', 'Until', 'time', optional: true),
+  TemplatePlaceholder('level', 'Brightness of', 'level', optional: true),
+  TemplatePlaceholder('brightness', 'Brightness', 'number', optional: true),
+  TemplatePlaceholder(
+    'warmth_control',
+    'White warmth of',
+    'color_temp',
+    optional: true,
+  ),
+  TemplatePlaceholder('warmth', 'White warmth', 'number', optional: true),
+];
+
+/// The automations offered once a part is wired to a board: a motion
+/// sensor's light, a button's toggle and a door contact's alert. They are
+/// not in the gallery, since each starts from the part just added.
+const partTemplates = <RuleTemplate>[
+  // The light stays on for as long as the sensor reads motion, and goes off
+  // once it has read none for the whole delay: the held trigger starts its
+  // wait again at every new motion. The flag remembers that this rule
+  // turned the light on, so a light someone switched on by hand, or one
+  // outside the time window, is never turned off by it.
+  RuleTemplate(
+    id: 'motion_light_while',
+    name: 'Light on while there is movement',
+    category: 'Away and safety',
+    icon: 'lightbulb',
+    color: '#FACC15',
+    description:
+        'When motion is seen, turn a light on. It stays on while there is '
+        'movement, and goes off once there has been none for a while.',
+    placeholders: [
+      TemplatePlaceholder('motion', 'Motion sensor', 'sensor'),
+      ..._lightPlaceholders,
+      TemplatePlaceholder('delay', 'Off after', 'duration', fallback: 120000),
+      TemplatePlaceholder('lit', 'Turned the light on', 'flag'),
+    ],
+    spec: {
+      'name': 'Light on while there is movement',
+      'icon': 'lightbulb',
+      'color': '#FACC15',
+      'when': [
+        {
+          'on': '<motion>',
+          'change': {'to': true},
+        },
+        {
+          'on': '<motion>',
+          'change': {'to': false},
+          'for': '<delay>',
+        },
+      ],
+      'then': [
+        {
+          'if': [
+            {'state': '<motion>', 'value': true},
+            {
+              'between': ['<from>', '<to>'],
+            },
+          ],
+          'then': [
+            {
+              'do': '<light>',
+              'params': {'value': true},
+            },
+            ..._lightSettings,
+            {
+              'set': {'var': '<lit>', 'value': true},
+            },
+          ],
+          'else': [
+            {
+              'if': [
+                {'state': '<motion>', 'value': false},
+                {'var': '<lit>', 'value': true},
+              ],
+              'then': [
+                {
+                  'do': '<light>',
+                  'params': {'value': false},
+                },
+                {
+                  'set': {'var': '<lit>', 'value': false},
+                },
+              ],
+            },
+          ],
+        },
+      ],
+      'mode': 'queued',
+    },
+  ),
+  RuleTemplate(
+    id: 'motion_light_for',
+    name: 'Light on for a while after movement',
+    category: 'Away and safety',
+    icon: 'lightbulb',
+    color: '#FACC15',
+    description:
+        'When motion is seen, turn a light on for a set time, then off. '
+        'Movement while it is on does not make it longer.',
+    placeholders: [
+      TemplatePlaceholder('motion', 'Motion sensor', 'sensor'),
+      ..._lightPlaceholders,
+      TemplatePlaceholder('delay', 'On for', 'duration', fallback: 120000),
+    ],
+    spec: {
+      'name': 'Light on for a while after movement',
+      'icon': 'lightbulb',
+      'color': '#FACC15',
+      'when': [
+        {
+          'on': '<motion>',
+          'change': {'to': true},
+        },
+      ],
+      'onlyIf': [
+        {
+          'between': ['<from>', '<to>'],
+        },
+      ],
+      'then': [
+        {
+          'do': '<light>',
+          'params': {'value': true},
+        },
+        ..._lightSettings,
+        {'wait': '<delay>'},
+        {
+          'do': '<light>',
+          'params': {'value': false},
+        },
+      ],
+      'mode': 'single',
+    },
+  ),
+  RuleTemplate(
+    id: 'button_toggle',
+    name: 'Press to toggle a light',
+    category: 'Buttons and tags',
+    icon: 'bolt',
+    color: '#00F5D4',
+    description: 'Each press of the button turns the light on or off.',
+    placeholders: [
+      TemplatePlaceholder('button', 'Button', 'event'),
+      TemplatePlaceholder('light', 'Light', 'toggle'),
+    ],
+    spec: {
+      'name': 'Press to toggle a light',
+      'icon': 'bolt',
+      'color': '#00F5D4',
+      'when': [
+        {'on': '<button>', 'event': true},
+      ],
+      'then': [
+        {'toggle': '<light>'},
+      ],
+    },
+  ),
+  RuleTemplate(
+    id: 'contact_opened',
+    name: 'Tell me when it opens',
+    category: 'Away and safety',
+    icon: 'bell',
+    color: '#FB923C',
+    description: 'When the door or window opens, show a notification.',
+    placeholders: [
+      TemplatePlaceholder('contact', 'Door or window', 'sensor'),
+      TemplatePlaceholder('title', 'Says', 'text', fallback: 'It opened'),
+    ],
+    spec: {
+      'name': 'Tell me when it opens',
+      'icon': 'bell',
+      'color': '#FB923C',
+      'when': [
+        {
+          'on': '<contact>',
+          'change': {'to': false},
+        },
+      ],
+      'then': [
+        {
+          'notify': {'title': '<title>'},
+        },
+      ],
+    },
+  ),
+];
+
+/// The template [id], from the gallery or the part templates, or null.
+RuleTemplate? templateById(String id) =>
+    [...ruleTemplates, ...partTemplates].where((t) => t.id == id).firstOrNull;
+
 /// The groups the template gallery shows, in order.
 const templateCategories = [
   'Arrive and leave',
@@ -337,8 +565,17 @@ Map<String, Object?> fillTemplate(
   PowerActions? Function(String target)? powerActionsOf,
 }) {
   final filled = <String, Object?>{};
+  final left = <String>{};
   for (final p in template.placeholders) {
     final value = values[p.key] ?? p.fallback;
+    if (value == null && p.kind == 'flag') {
+      filled[p.key] = _flagName(template, values);
+      continue;
+    }
+    if (value == null && p.optional) {
+      left.add(p.key);
+      continue;
+    }
     if (value == null) throw TemplateFillException('needs ${p.key}');
     if (p.isList && (value is! List || value.isEmpty)) {
       throw TemplateFillException('${p.key} must be a list of one or more');
@@ -346,24 +583,50 @@ Map<String, Object?> fillTemplate(
     filled[p.key] = value;
   }
   for (final key in values.keys) {
-    if (!filled.containsKey(key)) {
+    if (!filled.containsKey(key) && !left.contains(key)) {
       throw TemplateFillException('${template.id} has no placeholder $key');
     }
   }
 
-  Object? fill(Object? v) => switch (v) {
-    String s => _fillString(s, filled),
-    Map m => {for (final e in m.entries) '${e.key}': fill(e.value)},
-    List l => [
-      for (final item in l)
-        if (_listKeyIn(item, template.placeholders) case final key?)
-          for (final each in filled[key] as List)
-            fill(_replaceWhole(item, '<$key>', each))
-        else
-          fill(item),
-    ],
-    _ => v,
-  };
+  bool namesLeft(String s) =>
+      _placeholder.allMatches(s).any((m) => left.contains(m.group(1)));
+
+  Object? fill(Object? v) {
+    switch (v) {
+      case String s:
+        return namesLeft(s) ? _left : _fillString(s, filled);
+      case Map m:
+        final out = <String, Object?>{};
+        for (final e in m.entries) {
+          final f = fill(e.value);
+          if (identical(f, _left)) return _left;
+          if (identical(f, _emptied)) continue;
+          out['${e.key}'] = f;
+        }
+        return out;
+      case List l:
+        final out = <Object?>[];
+        var dropped = false;
+        for (final item in l) {
+          if (_listKeyIn(item, template.placeholders) case final key?) {
+            for (final each in filled[key] as List) {
+              out.add(fill(_replaceWhole(item, '<$key>', each)));
+            }
+            continue;
+          }
+          final f = fill(item);
+          // A value list (a time window's two times) is whole or not at all.
+          if (identical(f, _left) && item is! Map) return _left;
+          if (identical(f, _left)) {
+            dropped = true;
+          } else {
+            out.add(f);
+          }
+        }
+        return dropped && out.isEmpty ? _emptied : out;
+    }
+    return v;
+  }
 
   Object? power(Object? v) => switch (v) {
     Map m
@@ -401,6 +664,31 @@ PowerActions? powerActionsOf(DriverManifest? manifest, String id) {
     return null;
   }
   return (on: 'wake', off: 'sleep');
+}
+
+/// What [fillTemplate] returns for a part that names a placeholder left
+/// out, and for a list that dropping emptied.
+const _left = _Dropped('left');
+const _emptied = _Dropped('emptied');
+
+class _Dropped {
+  const _Dropped(this.why);
+
+  final String why;
+}
+
+/// A global variable name for a `flag` placeholder: the template's id and
+/// a hash of the values, so two rules from one template never share one.
+String _flagName(RuleTemplate template, Map<String, Object?> values) {
+  final keys = values.keys.toList()..sort();
+  final text = jsonEncode([
+    for (final k in keys) [k, values[k]],
+  ]);
+  var hash = 0x811c9dc5;
+  for (final b in utf8.encode(text)) {
+    hash = ((hash ^ b) * 0x01000193) & 0xffffffff;
+  }
+  return '\$${template.id}_${hash.toRadixString(16).padLeft(8, '0')}';
 }
 
 String _onThing(String target, String action) =>

@@ -1828,6 +1828,8 @@ class _BoardPin extends _ApiCommand {
         'pin': pin,
         'mode': rest[3],
         'invert': ?invert,
+        // The part wired to it stays with the pin while its job does.
+        if (before is Map && before['mode'] == rest[3]) 'kind': ?before['kind'],
         if (a.flag('no-watch'))
           'watch': false
         else if (watchMs != null || delta != null)

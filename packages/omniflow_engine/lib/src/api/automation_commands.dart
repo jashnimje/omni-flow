@@ -342,9 +342,11 @@ class AutomationCommands {
   /// template with its placeholders filled, ready for `automation.save`.
   Future<Map<String, Object?>> templates(Map<String, Object?> args) async {
     final id = optStringArg(args, 'id');
+    // The gallery lists ruleTemplates. The part templates, offered once a
+    // part is wired to a board, are listed with `parts` and filled by id.
     final chosen = id == null
-        ? ruleTemplates
-        : ruleTemplates.where((t) => t.id == id).toList();
+        ? (args['parts'] == true ? partTemplates : ruleTemplates)
+        : [?templateById(id)];
     if (chosen.isEmpty) throw ApiError('not_found', 'no template $id');
     if (args['values'] == null) {
       return {

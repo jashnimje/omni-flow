@@ -467,9 +467,12 @@ McpServer createOmniMcpServerFor(EngineConnection engine) {
         'name to {"pin": GPIO, "mode": "in" | "in_pullup" | "out" | "pwm" | "servo" | "adc"}, '
         'optionally "watch": {"ms", "delta"} or false, and "invert": true for an out pin that is '
         'active low (a relay module that switches on at LOW), or false for an in_pullup pin that '
-        'reads true when high. Each pin becomes a capability: out a toggle, pwm 0 to 100, servo 0 '
-        'to 180, inputs a sensor in the device state. Replaces all pins, so start from the device\'s '
-        'pins setting in discover_devices_and_capabilities and keep each "invert".',
+        'reads true when high. "kind" names the part wired to it (motion, button, contact, relay, '
+        'buzzer, led, servo, light), so a motion sensor\'s events read "motion seen" and a door '
+        'contact\'s "closed" and "opened". Each pin becomes a capability: out a toggle, pwm 0 to '
+        '100, servo 0 to 180, inputs a sensor in the device state. Replaces all pins, so start from '
+        'the device\'s pins setting in discover_devices_and_capabilities and keep each "invert" and '
+        '"kind".',
     inputSchema: JsonSchema.object(
       properties: {'deviceId': JsonSchema.string(), 'pins': freeObject},
       required: ['deviceId', 'pins'],
