@@ -284,9 +284,11 @@ void main() {
             .isEnabled ==
         Tristate.isTrue;
 
+    /// The generic form, the Other choice of the part picker.
     Future<void> openAdd(WidgetTester tester) async {
       persistPins();
       await pumpScreen(tester, engine, const AddPinPage(id: 'desk'));
+      await tapKey(tester, 'part-other');
     }
 
     testWidgets('only the pins that can do the job are offered, and used '

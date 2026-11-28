@@ -38,7 +38,9 @@ import java.util.concurrent.Executors
  * the LAN, and reports both. On omniflow/apps it lists the launchable apps
  * for the app picker. On omniflow/files it has Android index a file the app
  * wrote in Download, so the system file picker and the Files app list it.
- * AppUpdateBridge installs app updates on omniflow/updates.
+ * AppUpdateBridge installs app updates on omniflow/updates, and
+ * Uf2DriveBridge writes firmware to a Pico W's boot drive on
+ * omniflow/uf2_drive.
  */
 class MainActivity : FlutterActivity() {
     private var nfc: MethodChannel? = null
@@ -49,11 +51,13 @@ class MainActivity : FlutterActivity() {
     private val reader = Executors.newSingleThreadExecutor()
     private val mainThread = Handler(Looper.getMainLooper())
     private var updates: AppUpdateBridge? = null
+    private var uf2: Uf2DriveBridge? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         val messenger = flutterEngine.dartExecutor.binaryMessenger
         updates = AppUpdateBridge(this, messenger)
+        uf2 = Uf2DriveBridge(this, messenger)
         takeTag(intent)?.let { tag ->
             launchReading = true
             readLive(tag) { scan ->
@@ -396,6 +400,11 @@ class MainActivity : FlutterActivity() {
             return
         }
         ask(arrayOf(LOCAL_NETWORK), LOCAL_NETWORK_REQUEST, result)
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (uf2?.onActivityResult(requestCode, resultCode, data) == true) return
+        super.onActivityResult(requestCode, resultCode, data)
     }
 
     /** A second ask of the same kind answers the first one false. */

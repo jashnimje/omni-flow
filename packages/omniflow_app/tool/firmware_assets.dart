@@ -7,6 +7,8 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:crypto/crypto.dart';
+
 const _boards = {
   'esp32': ('esp32:esp32:esp32', 'omniflow_node.ino.merged.bin', 'esp32.bin'),
   'esp8266': (
@@ -57,7 +59,12 @@ Future<void> main() async {
     var bytes = File('$dir/$built').readAsBytesSync();
     if (chip == 'esp32') bytes = _trimmed(bytes);
     File('${out.path}/$asset').writeAsBytesSync(bytes);
-    manifest[chip] = {'file': asset, 'bytes': bytes.length};
+    // The app checks an image against this before it writes it to a board.
+    manifest[chip] = {
+      'file': asset,
+      'bytes': bytes.length,
+      'sha256': sha256.convert(bytes).toString(),
+    };
     stdout.writeln('   ${bytes.length} bytes -> assets/firmware/$asset');
   }
   manifest['built'] = DateTime.now().toUtc().toIso8601String();

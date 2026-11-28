@@ -198,7 +198,14 @@ class _UsbBoardSheetState extends ConsumerState<_UsbBoardSheet> {
             key: const ValueKey('usb-install'),
             label: 'It is new: install OmniFlow on it',
             icon: OmniIcons.board,
-            onPressed: () => showFirmwareSheet(context),
+            onPressed: () async {
+              // A Pico W just written restarts as a board on USB.
+              final written = await showFirmwareSheet(
+                context,
+                setUpAfter: false,
+              );
+              if (written && mounted) await _look();
+            },
           ),
         ] else ...[
           for (final b in boards)

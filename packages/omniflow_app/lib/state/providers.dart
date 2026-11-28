@@ -3,12 +3,14 @@ import '../api/plain_error.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show AssetBundle, rootBundle;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../api/engine_calls.dart' show EngineApi, Json;
 import '../api/engine_client.dart';
 import '../nfc/nfc.dart';
 import '../service/phone_files.dart';
+import '../service/pico_drive.dart';
 import '../api/screen_calls.dart';
 import 'house.dart' show scopedEngine;
 import '../ui/design/action_bar.dart' show OmniActionBar;
@@ -48,6 +50,13 @@ final wifiNamePermissionProvider = Provider<Future<bool> Function()>(
 /// Picking phone files for a TV and the folder TV downloads land in. main()
 /// puts in the file picker.
 final phoneFilesProvider = Provider<PhoneFiles>((ref) => const NoPhoneFiles());
+
+/// The Pico W's boot drive, for writing its firmware. main() puts in the
+/// Android folder picker.
+final picoDriveProvider = Provider<PicoDrive>((ref) => const NoPicoDrive());
+
+/// Where the firmware the app carries is read from.
+final firmwareBundleProvider = Provider<AssetBundle>((ref) => rootBundle);
 
 /// How often the TV control centre reads the TV's state while it is open.
 final tvPollProvider = Provider<Duration>((ref) => const Duration(seconds: 3));

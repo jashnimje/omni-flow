@@ -8,6 +8,7 @@ import 'service/foreground_runtime.dart';
 import 'service/in_app_runtime.dart';
 import 'service/permissions.dart';
 import 'service/phone_files.dart';
+import 'service/pico_drive.dart';
 import 'startup.dart';
 import 'state/device_features.dart';
 import 'state/providers.dart';
@@ -45,6 +46,7 @@ void main() {
         nfcAdapterProvider.overrideWithValue(PluginNfcAdapter()),
         nfcIntentsProvider.overrideWithValue(intents),
         phoneFilesProvider.overrideWithValue(const PluginPhoneFiles()),
+        picoDriveProvider.overrideWithValue(const ChannelPicoDrive()),
         wifiNamePermissionProvider.overrideWithValue(
           const Permissions().askForWifiName,
         ),

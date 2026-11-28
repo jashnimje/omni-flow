@@ -279,7 +279,7 @@ class _BoardPageState extends ConsumerState<BoardPage> {
             for (final p in pins)
               OmniListRow(
                 key: ValueKey('pin-${p.name}'),
-                icon: p.role.icon,
+                icon: p.icon,
                 title: p.label,
                 subtitle: p.description,
                 value: p.valueIn(state),

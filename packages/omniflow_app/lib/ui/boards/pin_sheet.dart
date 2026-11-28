@@ -87,7 +87,7 @@ class _PinSheetState extends ConsumerState<PinSheet> {
         for (final p in pins)
           OmniListRow(
             key: ValueKey('pin-${p.name}'),
-            icon: p.role.icon,
+            icon: p.icon,
             title: p.label,
             subtitle: p.description,
             trailing: OmniIconAction(

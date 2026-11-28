@@ -4,6 +4,7 @@ import 'package:omniflow_engine/omniflow_engine.dart' show pinIdFor;
 
 import '../../api/engine_calls.dart';
 import '../design/icons.dart';
+import 'pin_parts.dart';
 
 /// What is wired to a pin, in the words of 5.2. Each role is one or two of
 /// the firmware's pin modes; the engine checks the mode against the board.
@@ -51,14 +52,47 @@ class NamedPin {
     required this.pin,
     required this.mode,
     this.invert = false,
+    this.kind,
+    this.watch,
   });
+
+  /// The pin [part] is set up as, on GPIO [pin].
+  factory NamedPin.forPart(
+    PinPart part, {
+    required String name,
+    required int pin,
+    bool invert = false,
+  }) => NamedPin(
+    name: name,
+    pin: pin,
+    mode: part.mode,
+    invert: part.mode == 'out' && invert,
+    kind: part.kind,
+    watch: part.watchMs == null
+        ? null
+        : {
+            'ms': part.watchMs,
+            if (part.watchDelta > 0) 'delta': part.watchDelta,
+          },
+  );
 
   final String name;
   final int pin;
   final String mode;
   final bool invert;
 
+  /// The part wired to it (`motion`, `contact`), when it was added as one.
+  final String? kind;
+
+  /// How often the board checks it, `{ms, delta?}`, when not the default.
+  final Map<String, Object?>? watch;
+
   PinRole get role => PinRole.of(mode);
+
+  /// The part it was added as, or null for a pin set up by its job alone.
+  PinPart? get part => PinPart.ofKind(kind);
+
+  IconData get icon => part?.icon ?? role.icon;
 
   /// "Door sensor" for `door_sensor`.
   String get label {
@@ -68,18 +102,22 @@ class NamedPin {
         : '${words[0].toUpperCase()}${words.substring(1)}';
   }
 
-  /// The pin and its job in plain words: "GPIO 3 · button to ground".
+  /// The pin and its job in plain words: "GPIO 3 · button to ground",
+  /// "GPIO 15 · motion sensor".
   String get description => [
     'GPIO $pin',
-    switch (mode) {
-      'in_pullup' => 'button to ground',
-      'in' => 'button',
-      'out' => 'switch',
-      'pwm' => 'dimmer',
-      'servo' => 'servo',
-      'adc' => 'analog',
-      final m => m,
-    },
+    if (part case final p?)
+      p.label.toLowerCase()
+    else
+      switch (mode) {
+        'in_pullup' => 'button to ground',
+        'in' => 'button',
+        'out' => 'switch',
+        'pwm' => 'dimmer',
+        'servo' => 'servo',
+        'adc' => 'analog',
+        final m => m,
+      },
     if (mode == 'out' && invert) 'active low',
   ].join(' · ');
 
@@ -90,6 +128,16 @@ class NamedPin {
     final v = state[name];
     return switch (mode) {
       'out' => null,
+      'in' || 'in_pullup' when part == PinPart.motion => switch (v) {
+        true => 'motion',
+        false => 'still',
+        _ => '-',
+      },
+      'in' || 'in_pullup' when part == PinPart.contact => switch (v) {
+        true => 'closed',
+        false => 'open',
+        _ => '-',
+      },
       'in' || 'in_pullup' => switch (v) {
         true => 'pressed',
         false => 'released',
@@ -104,6 +152,8 @@ class NamedPin {
     'pin': pin,
     'mode': mode,
     if (mode == 'out' && invert) 'invert': true,
+    'watch': ?watch,
+    'kind': ?kind,
   };
 
   /// The pins of a board device row, in the order they were named.
@@ -118,6 +168,10 @@ class NamedPin {
               pin: pin,
               mode: '${spec['mode'] ?? 'out'}',
               invert: spec['invert'] == true,
+              kind: spec['kind'] as String?,
+              watch: spec['watch'] is Map
+                  ? Map<String, Object?>.from(spec['watch'] as Map)
+                  : null,
             ),
     ];
   }
@@ -139,7 +193,7 @@ String boardTypeLabel(String? board) => switch (board) {
   'esp8266' => 'ESP8266',
   'pico_w' || 'picow' || 'rp2040' => 'Pico W',
   'uno' => 'Uno',
-  'native' || 'virtual' => 'Virtual board',
+  'native' || 'virtual' || 'host' => 'Virtual board',
   final b => b.toUpperCase(),
 };
 

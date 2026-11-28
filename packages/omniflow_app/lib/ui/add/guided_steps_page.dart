@@ -579,7 +579,7 @@ class _GuidedStepsPageState extends ConsumerState<GuidedStepsPage> {
       for (final p in NamedPin.ofDevice(_device ?? const {}))
         OmniListRow(
           key: ValueKey('setup-pin-${p.name}'),
-          icon: p.role.icon,
+          icon: p.icon,
           title: p.label,
           subtitle: p.description,
         ),
