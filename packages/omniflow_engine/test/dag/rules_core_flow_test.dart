@@ -176,18 +176,20 @@ void main() {
           'thing': 'room',
           'key': 'temp',
           'crosses': {'above': 28},
-          'forMs': 100,
+          'forMs': 500,
         }),
       ]);
+      // Wide margins: the crossing is broken 300 ms before the hold ends,
+      // so a slow machine cannot reach the hold first.
       host.state('room', {'temp': 30});
-      await _settle(40);
+      await _settle(100);
       host.state('room', {'temp': 31});
-      await _settle(40);
+      await _settle(100);
       host.state('room', {'temp': 27});
-      await _settle(120);
+      await _settle(600);
       expect(host.announced, isEmpty);
       host.state('room', {'temp': 29});
-      await _settle(160);
+      await _settle(900);
       expect(host.announced, ['ran']);
     });
 
