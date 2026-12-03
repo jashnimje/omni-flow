@@ -1,4 +1,5 @@
-// OmniFlow node firmware: one sketch for ESP32, ESP8266, Pico W and Uno.
+// OmniFlow node firmware: one sketch for ESP32, ESP32-S3, ESP8266 (and the
+// ESP-01), Pico W and Uno.
 //
 // Flash it once and set it up with `omni board setup` over USB: Wi-Fi, node
 // name, IR and RF pins are sent as commands and kept in flash, so no
@@ -22,9 +23,14 @@
 //
 //   Sensors: a DHT22 and a DS18B20 (1-Wire) on one data pin each, timed
 //   here; on the Wi-Fi boards also a BME280, SHT3x, AHT20 and BH1750 on the
-//   I2C bus. Their protocols and maths are in omni_core.cpp.
+//   I2C bus, and a 16x2 LCD behind a PCF8574 backpack. Their protocols and
+//   maths are in omni_core.cpp.
 //   WS2812 strips through the pinned LED strip library, and IR and 433 MHz receivers,
 //   whose bursts are timed by a pin interrupt (Wi-Fi boards only).
+//
+//   Tones on a PWM pin, timed by the core: LEDC on the ESP32 and S3 (on a
+//   timer of the tone's own), tone() on the ESP8266 and Pico W, and Timer2
+//   on the Uno.
 //
 //   Wireless updates (Wi-Fi boards): the image comes in over the board's own
 //   UDP port, signed with the key set over USB, into the core's updater
@@ -46,7 +52,7 @@
 #include <Updater.h>
 #endif
 
-#if defined(ARDUINO_ARCH_ESP32) && defined(CONFIG_IDF_TARGET_ESP32)
+#if defined(ARDUINO_ARCH_ESP32) && (defined(CONFIG_IDF_TARGET_ESP32) || defined(CONFIG_IDF_TARGET_ESP32S3))
 #include <ESPmDNS.h>
 #include <WiFi.h>
 #include <WiFiUdp.h>
@@ -58,18 +64,30 @@
 #include <esp_random.h>
 #include <esp_sleep.h>
 #include <lwip/sockets.h>
+#if defined(CONFIG_IDF_TARGET_ESP32S3)
+#define OMNI_BOARD omni::BOARD_ESP32S3
+#define OMNI_FW "omniflow-node/2 esp32s3"
+#else
 #define OMNI_BOARD omni::BOARD_ESP32
 #define OMNI_FW "omniflow-node/2 esp32"
+#endif
 #define OMNI_ADC_MAX 4095
 #elif defined(ARDUINO_ARCH_ESP32)
-#error "OmniFlow's ESP32 pin profile is for the classic ESP32, not the S2, S3, C3 or C6"
+#error "OmniFlow's ESP32 pin profiles are for the classic ESP32 and the S3, not the S2, C3 or C6"
 #elif defined(ARDUINO_ARCH_ESP8266)
 #include <ESP8266WiFi.h>
 #include <ESP8266mDNS.h>
 #include <Servo.h>
 #include <WiFiUdp.h>
+// The ESP-01 is built as the core's Generic ESP8266 Module; every other
+// ESP8266 board as the NodeMCU, whose pins an ESP-12 module brings out.
+#if defined(ARDUINO_ESP8266_GENERIC)
+#define OMNI_BOARD omni::BOARD_ESP01
+#define OMNI_FW "omniflow-node/2 esp01"
+#else
 #define OMNI_BOARD omni::BOARD_ESP8266
 #define OMNI_FW "omniflow-node/2 esp8266"
+#endif
 #define OMNI_ADC_MAX 1023
 #elif defined(ARDUINO_RASPBERRY_PI_PICO_W)
 #include <LEAmDNS.h>
@@ -87,23 +105,25 @@
 #elif defined(ARDUINO_ARCH_AVR)
 #error "OmniFlow's AVR pin profile is for the Uno and Nano (ATmega328P)"
 #else
-#error "OmniFlow supports ESP32, ESP8266, Pico W and Uno boards"
+#error "OmniFlow supports ESP32, ESP32-S3, ESP8266, Pico W and Uno boards"
 #endif
 
 #define OMNI_WIFI OMNI_HAS_WIFI
+
+// An S3 built with USB CDC on boot has two USB ports: the native one
+// (Serial) and UART0 behind the board's USB serial chip (Serial0).
+// Commands are taken from either, and every line goes out on both.
+#if defined(CONFIG_IDF_TARGET_ESP32S3) && ARDUINO_USB_CDC_ON_BOOT
+#define OMNI_SERIALS 2
+#else
+#define OMNI_SERIALS 1
+#endif
 
 using omni::Mode;
 
 static const uint16_t UDP_PORT = 38950;
 static const uint16_t HELLO_PORT = 38951;
 static const unsigned long HELLO_EVERY_MS = 30000;
-static const uint32_t SETTINGS_MAGIC = 0x4F4D4E35;  // "OMN5"
-// The older layouts end earlier, so the fields they lack are padding (zero)
-// or bytes never written: version 2 had no rfPin, version 3 no NFC reader,
-// version 4 no parts, key or sleep.
-static const uint32_t SETTINGS_MAGIC_V4 = 0x4F4D4E34;
-static const uint32_t SETTINGS_MAGIC_V3 = 0x4F4D4E33;
-static const uint32_t SETTINGS_MAGIC_V2 = 0x4F4D4E32;
 
 static omni::Settings settings;
 
@@ -114,32 +134,15 @@ static void saveSettings() {
 #endif
 }
 
+// Flash may hold an older layout, which is shorter: the core reads it and
+// the board writes it back in the new one. On ESP32 EEPROM.begin keeps the
+// old bytes when it grows the stored block.
 static void loadSettings() {
 #if !defined(ARDUINO_ARCH_AVR)
   EEPROM.begin(sizeof(settings));
 #endif
   EEPROM.get(0, settings);
-  uint32_t magic = settings.magic;
-  if (magic == SETTINGS_MAGIC_V2 || magic == SETTINGS_MAGIC_V3 || magic == SETTINGS_MAGIC_V4) {
-    omni::Periphs kept = omni::noPeriphs();
-    kept.irPin = settings.periph.irPin;
-    if (magic != SETTINGS_MAGIC_V2) kept.rfPin = settings.periph.rfPin;
-    if (magic == SETTINGS_MAGIC_V4) {
-      kept.nfc = settings.periph.nfc;
-      kept.nfcSs = settings.periph.nfcSs;
-      kept.nfcRst = settings.periph.nfcRst;
-    }
-    // Everything after the version 4 fields was never written.
-    size_t keep = offsetof(omni::Settings, periph);
-    memset((uint8_t*)&settings + keep, 0, sizeof(settings) - keep);
-    settings.periph = kept;
-    settings.magic = SETTINGS_MAGIC;
-    saveSettings();
-  } else if (magic != SETTINGS_MAGIC) {
-    memset(&settings, 0, sizeof(settings));
-    settings.magic = SETTINGS_MAGIC;
-    settings.periph = omni::noPeriphs();
-  }
+  if (omni::upgradeSettings(settings)) saveSettings();
   omni::sanitizeSettings(settings, OMNI_BOARD);
 }
 
@@ -147,8 +150,11 @@ static void loadSettings() {
 
 #if defined(ARDUINO_ARCH_ESP32)
 // ESP32 has no Servo library in its core; LEDC drives both PWM and servos.
+// (The S3 has 8 LEDC channels, the classic ESP32 16, one per pin.)
+static const uint32_t PWM_HZ = 1000;
 static const uint8_t PWM_BITS = 8;
 static const uint8_t SERVO_BITS = 14;
+static const uint8_t TONE_BITS = 10;
 #else
 // Servos come from a pool: the AVR library numbers them as they are
 // constructed and drives only the first 12.
@@ -428,8 +434,13 @@ static void transmitRf(int pin, const omni::RfProtocol& protocol, uint32_t code,
 
 // The core reserves each board's SPI and Wire pins from its profile, so they
 // must be the ones SPI.begin() and Wire.begin() take.
-#if defined(ARDUINO_ARCH_ESP32)
+#if defined(CONFIG_IDF_TARGET_ESP32S3)
+// SS (10) is the default chip select; an S3 SPI master needs no SS output.
+static_assert(SCK == 12 && MISO == 13 && MOSI == 11 && SS == 10 && SDA == 8 && SCL == 9, "BOARD_ESP32S3 bus pins");
+#elif defined(ARDUINO_ARCH_ESP32)
 static_assert(SCK == 18 && MISO == 19 && MOSI == 23 && SDA == 21 && SCL == 22, "BOARD_ESP32 bus pins");
+#elif defined(ARDUINO_ESP8266_GENERIC)
+// The ESP-01 has no SPI pins; its I2C is started on GPIO0 and GPIO2.
 #elif defined(ARDUINO_ARCH_ESP8266)
 static_assert(SCK == 14 && MISO == 12 && MOSI == 13 && SDA == 4 && SCL == 5, "BOARD_ESP8266 bus pins");
 #elif defined(ARDUINO_RASPBERRY_PI_PICO_W)
@@ -711,21 +722,27 @@ static int pollNfc(uint8_t* uid) {
 // ---------------------------------------------------------------- I2C bus
 
 #if OMNI_HAS_I2C
-// One bus for the PN532 and the I2C sensors, at 100 kHz, which they all take.
+// One bus for the PN532, the I2C sensors and the LCD, at 100 kHz, which
+// they all take.
 static bool i2cOn = false;
 
 static void i2cBus(bool on) {
   if (on == i2cOn) return;
   i2cOn = on;
   if (on) {
+#if defined(ARDUINO_ARCH_ESP8266)
+    // Named, for the ESP-01, whose bus is not on the core's SDA and SCL.
+    Wire.begin(OMNI_BOARD.i2c[0], OMNI_BOARD.i2c[1]);
+#else
     Wire.begin();
+#endif
     Wire.setClock(100000);
     return;
   }
 #if defined(ARDUINO_ARCH_ESP8266)
   // The ESP8266's Wire has no end(); its I2C is bit-banged on plain pins.
-  pinMode(SDA, INPUT);
-  pinMode(SCL, INPUT);
+  pinMode(OMNI_BOARD.i2c[0], INPUT);
+  pinMode(OMNI_BOARD.i2c[1], INPUT);
 #else
   Wire.end();
 #endif
@@ -988,6 +1005,111 @@ Capture Capture::ir = {{0}, 0, false, false, 0, -1, omni::IR_RAW_MAX};
 Capture Capture::rf = {{0}, 0, false, false, 0, -1, 2 * 32 + 2};
 #endif
 
+// ---------------------------------------------------------------- tones
+
+// The core plays one tone at a time and times every note; these only start
+// a square wave on a pin in PWM mode and stop it, leaving the pin low.
+#if defined(ARDUINO_ARCH_ESP32)
+// ledcAttach puts every pin with the same frequency and resolution on one
+// LEDC timer, and ledcWriteTone retunes the pin's timer, so a tone on one
+// PWM pin would retune every other PWM pin with it (esp32-hal-ledc.c,
+// find_matching_timer and ledcWriteTone). The tone pin is attached again at
+// the tone's frequency and 10 bits instead, which no PWM (8 bits) or servo
+// (14 bits) pin shares, so it gets a timer of its own. The S3 has 4 timers
+// and the classic ESP32 8: PWM, servos and a tone take 3.
+static int8_t tonePin = -1;
+
+static bool playTone(int pin, uint16_t hz) {
+  if (!hz) {
+    if (tonePin != pin) return true;
+    tonePin = -1;
+    ledcDetach(pin);
+    if (ledcAttach(pin, PWM_HZ, PWM_BITS)) ledcWrite(pin, 0);
+    return true;
+  }
+  if (tonePin == pin) {
+    if (!ledcChangeFrequency(pin, hz, TONE_BITS)) return false;
+  } else {
+    ledcDetach(pin);
+    if (!ledcAttach(pin, hz, TONE_BITS)) {
+      if (ledcAttach(pin, PWM_HZ, PWM_BITS)) ledcWrite(pin, 0);
+      return false;
+    }
+    tonePin = (int8_t)pin;
+  }
+  ledcWrite(pin, 1u << (TONE_BITS - 1));  // half duty
+  return true;
+}
+#elif defined(ARDUINO_ARCH_AVR)
+// Timer2 in CTC mode, its compare interrupt toggling the pin through its
+// PINx register, so any PWM pin can play a tone. Arduino's tone() does the
+// same, but costs 730 bytes of flash and 19 of RAM the Uno does not have;
+// this costs 3 bytes of RAM. Timer2 is also the PWM of pins 3 and 11, which
+// stops while a tone plays, and the IR carrier on pin 3.
+static volatile uint8_t* toneToggle = 0;
+static uint8_t toneMask;
+
+ISR(TIMER2_COMPA_vect) { *toneToggle = toneMask; }
+
+static void stopTimerTone() {
+  if (!toneToggle) return;
+  TIMSK2 &= (uint8_t)~_BV(OCIE2A);
+  // Back as Arduino's init() leaves it: phase correct PWM at clock / 64.
+  TCCR2A = _BV(WGM20);
+  TCCR2B = _BV(CS22);
+  // PORTx is two registers above PINx on the ATmega328P (B, C and D).
+  toneToggle[2] &= (uint8_t)~toneMask;
+  toneToggle = 0;
+}
+
+// Half the timer clock for each prescaler CS22:0 = 1 to 7 (1, 8, 32, 64,
+// 128, 256 and 1024): a compare match every top ticks toggles the pin at
+// twice the tone's frequency.
+static const uint32_t TONE_CLOCK[] PROGMEM = {F_CPU / 2, F_CPU / 16, F_CPU / 64, F_CPU / 128,
+                                              F_CPU / 256, F_CPU / 512, F_CPU / 2048};
+
+static bool playTone(int pin, uint16_t hz) {
+  stopTimerTone();
+  if (!hz) return true;
+  uint8_t cs = 0;
+  uint32_t top;
+  // The smallest prescaler whose count fits Timer2's 8 bits. 31 Hz, the
+  // lowest the core plays, fits 1024.
+  while ((top = pgm_read_dword(&TONE_CLOCK[cs]) / hz) > 256) cs++;
+  digitalWrite(pin, LOW);  // also takes the pin off its PWM timer
+  uint8_t sreg = SREG;
+  cli();
+  TCCR2A = _BV(WGM21);
+  TCCR2B = (uint8_t)(cs + 1);
+  OCR2A = (uint8_t)(top - 1);
+  TCNT2 = 0;
+  toneToggle = portInputRegister(digitalPinToPort(pin));
+  toneMask = digitalPinToBitMask(pin);
+  TIFR2 = _BV(OCF2A);
+  TIMSK2 |= _BV(OCIE2A);
+  SREG = sreg;
+  return true;
+}
+#else
+// tone() takes the pin from its PWM (the ESP8266's waveform generator, a
+// Pico W PIO state machine); after noTone it is PWM again at 0.
+static int8_t tonePin = -1;
+
+static bool playTone(int pin, uint16_t hz) {
+  if (hz) {
+    tone(pin, hz);
+    tonePin = (int8_t)pin;
+    return true;
+  }
+  if (tonePin == pin) {
+    noTone(pin);
+    tonePin = -1;
+    analogWrite(pin, 0);
+  }
+  return true;
+}
+#endif
+
 // ---------------------------------------------------------------- pins
 
 // Sets the output latch while the pin is still an input, so an output starts
@@ -1058,7 +1180,18 @@ class BoardHal : public omni::Hal {
   }
   bool hasIr() override { return settings.periph.irPin >= 0; }
   void sendIr(uint32_t bits) override {
+#if defined(ARDUINO_ARCH_AVR)
+    // The carrier needs Timer2 (pin 3) or a steady cycle count (any other
+    // pin), so a tone stops first.
+    stopTimerTone();
+#endif
     if (settings.periph.irPin >= 0) transmitIr(settings.periph.irPin, bits);
+  }
+  bool tone(int pin, uint16_t hz) override {
+#if defined(ARDUINO_ARCH_AVR)
+    if (hz && ((pin != 3 && modes[3] == omni::MODE_PWM) || (pin != 11 && modes[11] == omni::MODE_PWM))) return false;
+#endif
+    return playTone(pin, hz);
   }
   bool hasRf() override { return settings.periph.rfPin >= 0; }
   void sendRf(const omni::RfProtocol& protocol, uint32_t code, uint8_t bits, uint8_t repeat) override {
@@ -1124,6 +1257,8 @@ class BoardHal : public omni::Hal {
     // The Servo library takes Timer1, which is also the PWM on 9 and 10.
     if (mode == omni::MODE_PWM && (pin == 9 || pin == 10) && servoCount()) return false;
     if (mode == omni::MODE_SERVO && (modes[9] == omni::MODE_PWM || modes[10] == omni::MODE_PWM)) return false;
+    // A tone holds Timer2, the PWM of 3 and 11.
+    if (mode == omni::MODE_PWM && (pin == 3 || pin == 11) && toneToggle) return false;
 #else
     (void)pin;
     (void)mode;
@@ -1141,7 +1276,7 @@ class BoardHal : public omni::Hal {
         return true;
       case omni::MODE_PWM:
 #if defined(ARDUINO_ARCH_ESP32)
-        if (!ledcAttach(pin, 1000, PWM_BITS)) return false;
+        if (!ledcAttach(pin, PWM_HZ, PWM_BITS)) return false;
         ledcWrite(pin, 0);
 #else
         pinMode(pin, OUTPUT);
@@ -1206,9 +1341,23 @@ class BoardHal : public omni::Hal {
 
 // ---------------------------------------------------------------- outputs
 
+#if OMNI_WIFI
+static void flushSerial() {
+  Serial.flush();
+#if OMNI_SERIALS == 2
+  Serial0.flush();
+#endif
+}
+#endif
+
 class SerialOut : public omni::Out {
  public:
-  void write(const char* text) override { Serial.print(text); }
+  void write(const char* text) override {
+    Serial.print(text);
+#if OMNI_SERIALS == 2
+    Serial0.print(text);
+#endif
+  }
 };
 
 #if OMNI_WIFI
@@ -1506,7 +1655,7 @@ class BoardSetupHal : public omni::SetupHal {
 #endif
   }
   void restart() override {
-    Serial.flush();
+    flushSerial();
 #if defined(ARDUINO_RASPBERRY_PI_PICO_W)
     rp2040.reboot();
 #else
@@ -1536,7 +1685,7 @@ class BoardSetupHal : public omni::SetupHal {
 #endif
   }
   void sleep(uint32_t seconds, int pin, int level) override {
-    Serial.flush();
+    flushSerial();
 #if defined(ARDUINO_ARCH_ESP32)
     esp_sleep_enable_timer_wakeup((uint64_t)seconds * 1000000ULL);
     if (pin >= 0) esp_sleep_enable_ext0_wakeup((gpio_num_t)pin, level);
@@ -1596,11 +1745,16 @@ static omni::Setup setupCommands(core, settings, setupHal, UDP_PORT);
 
 // ---------------------------------------------------------------- main loop
 
-static char line[omni::LINE_LIMIT];
-static size_t lineLen = 0;
-static bool lineTooLong = false;
+
 
 void setup() {
+#if OMNI_SERIALS == 2
+#if ARDUINO_USB_MODE
+  // Room for a whole describe, so a host that reads slowly never stalls the loop.
+  Serial.setTxBufferSize(4096);
+#endif
+  Serial0.begin(115200);
+#endif
   Serial.begin(115200);
   loadSettings();
   defaultNodeName();
@@ -1622,28 +1776,44 @@ void setup() {
   startWifi();
 }
 
-static void readSerial() {
-  while (Serial.available()) {
-    char c = (char)Serial.read();
-    if (c == '\n') {
-      line[lineLen] = 0;
-      if (lineTooLong) {
-        core.error(serialOut, -1, OMNI_P("line too long"));
-      } else if (lineLen) {
-        setupCommands.fromSerial = true;
-        core.handleLine(line, serialOut);
-        setupCommands.fromSerial = false;
-      }
-      lineLen = 0;
-      lineTooLong = false;
-    } else if (c != '\r') {
-      if (lineLen < sizeof(line) - 1) {
-        line[lineLen++] = c;
-      } else {
-        lineTooLong = true;
+// One line being read from a serial port. (A struct with a member, because
+// the sketch builder declares free functions above the types they take.)
+struct LineIn {
+  char text[omni::LINE_LIMIT];
+  size_t len;
+  bool tooLong;
+
+  void read(Stream& port) {
+    while (port.available()) {
+      char c = (char)port.read();
+      if (c == '\n') {
+        text[len] = 0;
+        if (tooLong) {
+          core.error(serialOut, -1, OMNI_P("line too long"));
+        } else if (len) {
+          setupCommands.fromSerial = true;
+          core.handleLine(text, serialOut);
+          setupCommands.fromSerial = false;
+        }
+        len = 0;
+        tooLong = false;
+      } else if (c != '\r') {
+        if (len < sizeof(text) - 1) {
+          text[len++] = c;
+        } else {
+          tooLong = true;
+        }
       }
     }
   }
+};
+static LineIn serialLines[OMNI_SERIALS];
+
+static void readSerial() {
+  serialLines[0].read(Serial);
+#if OMNI_SERIALS == 2
+  serialLines[1].read(Serial0);
+#endif
 }
 
 #if OMNI_WIFI
@@ -1687,7 +1857,7 @@ static void serviceWifi() {
 #if !defined(ARDUINO_ARCH_ESP32)
   if (mdnsStarted) MDNS.update();
 #endif
-  static char buf[sizeof(line)];
+  static char buf[omni::LINE_LIMIT];
   UdpOut reply;
   int n = udp.receive(buf, sizeof(buf) - 1, reply.ip, reply.port);
   if (n > 0 && onSubnet(reply.ip)) {

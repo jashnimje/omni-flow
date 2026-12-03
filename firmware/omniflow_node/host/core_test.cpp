@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "../omni_core.h"
+#include "fake_lcd.h"
 
 using namespace omni;
 
@@ -106,13 +107,34 @@ class FakeHal : public Hal {
     memcpy(b, dht, 5);
     return dhtOk;
   }
+  // Every tone call, as pin and hz; toneOk false acts like a board with no
+  // timer free for one.
+  struct ToneCall {
+    int pin, hz;
+    unsigned long at;
+  };
+  std::vector<ToneCall> tones;
+  bool toneOk = true;
+  bool tone(int pin, uint16_t hz) override {
+    tones.push_back({pin, (int)hz, now});
+    return toneOk || !hz;
+  }
 #if OMNI_HAS_I2C
   bool busOn = false;
   std::vector<uint8_t> i2c;
   std::vector<uint8_t> replies[128];
   std::vector<std::vector<uint8_t>> writes[128];
+  // An LCD backpack at lcdAt (0 for none), and the transfers written to it.
+  FakeLcd lcd;
+  uint8_t lcdAt = 0;
+  int lcdWrites = 0;
   void i2cBus(bool on) override { busOn = on; }
   bool i2cWrite(uint8_t a, const uint8_t* d, int n) override {
+    if (lcdAt && a == lcdAt) {
+      lcd.write(d, n, now);
+      lcdWrites++;
+      return true;
+    }
     if (std::find(i2c.begin(), i2c.end(), a) == i2c.end()) return false;
     writes[a].push_back(std::vector<uint8_t>(d, d + n));
     return true;
@@ -203,8 +225,8 @@ static void testProfiles() {
   CHECK(!(unoCaps(9) & CAP_SERVO) && !(unoCaps(10) & CAP_SERVO) && (unoCaps(8) & CAP_SERVO));
 
   // Every input has a pull-up except ESP32 34 to 39 and ESP8266 16.
-  for (int pin = 0; pin < 40; pin++) {
-    uint8_t (*profiles[])(int) = {esp32Caps, esp8266Caps, picoWCaps, unoCaps, hostCaps};
+  for (int pin = 0; pin < 49; pin++) {
+    uint8_t (*profiles[])(int) = {esp32Caps, esp32s3Caps, esp8266Caps, esp01Caps, picoWCaps, unoCaps, hostCaps};
     for (unsigned i = 0; i < sizeof(profiles) / sizeof(profiles[0]); i++) {
       uint8_t caps = profiles[i](pin);
       bool noPullup = (profiles[i] == esp32Caps && pin >= 34) || (profiles[i] == esp8266Caps && pin == 16);
@@ -1007,7 +1029,7 @@ static void testPeriphCommands() {
   CHECK(has(d, "\"periph\":[{\"type\":\"ir\",\"pins\":{\"tx\":7}},{\"type\":\"rf\",\"pins\":{\"tx\":5}},"
                "{\"type\":\"nfc_rc522\",\"pins\":{\"ss\":8,\"rst\":9,\"sck\":13,\"miso\":12,\"mosi\":11}}]"));
   CHECK(has(d, OMNI_HAS_PN532 ? "\"periphTypes\":[\"ir\",\"rf\",\"nfc_rc522\",\"nfc_pn532\",\"dht22\",\"ds18b20\","
-                                "\"bme280\",\"sht3x\",\"aht20\",\"bh1750\",\"ws2812\",\"ir_rx\",\"rf_rx\"]"
+                                "\"bme280\",\"sht3x\",\"aht20\",\"bh1750\",\"ws2812\",\"ir_rx\",\"rf_rx\",\"lcd_i2c\"]"
                               : "\"periphTypes\":[\"ir\",\"rf\",\"nfc_rc522\",\"dht22\",\"ds18b20\"]"));
   CHECK(has(d, "\"ir\":true,\"rf\":true"));
   CHECK(has(run(core, "{\"cmd\":\"ir.pin\",\"pin\":13}"), "that pin is used by the NFC reader"));
@@ -1533,12 +1555,12 @@ static void testPartPins() {
   CHECK(has(e.run("{\"cmd\":\"describe\"}"), "{\"type\":\"ws2812\",\"pins\":{\"data\":5},\"count\":30}"));
   // Stored parts are checked again at boot.
   Settings s = Bench::blank();
-  s.periph.parts[0] = {PERIPH_WS2812, 5, 30};
-  s.periph.parts[1] = {PERIPH_WS2812, 6, 30};  // a second strip goes
-  s.periph.parts[2] = {PERIPH_BME280, 9, 0x55};  // not an address it answers at
-  s.periph.parts[3] = {PERIPH_IR_RX, 5, 0};  // the strip's pin
-  s.periph.parts[4] = {200, 1, 0};
-  s.periph.parts[5] = {PERIPH_SHT3X, 9, 0x45};
+  s.periph.parts[0] = {PERIPH_WS2812, 5, 30, -1};
+  s.periph.parts[1] = {PERIPH_WS2812, 6, 30, -1};  // a second strip goes
+  s.periph.parts[2] = {PERIPH_BME280, 9, 0x55, -1};  // not an address it answers at
+  s.periph.parts[3] = {PERIPH_IR_RX, 5, 0, -1};  // the strip's pin
+  s.periph.parts[4] = {200, 1, 0, -1};
+  s.periph.parts[5] = {PERIPH_SHT3X, 9, 0x45, -1};
   sanitizeSettings(s, BOARD_ESP32);
   CHECK(s.periph.parts[0].type == PERIPH_WS2812 && s.periph.parts[1].type == PERIPH_SHT3X);
   CHECK(s.periph.parts[1].pin == -1 && s.periph.parts[1].arg == 0x45 && s.periph.parts[2].type == PERIPH_NONE);
@@ -2022,6 +2044,492 @@ static void testSleep() {
 }
 #endif
 
+// The ESP32-S3 and ESP-01 profiles, and the strapping pins every board flags.
+static void testNewProfiles() {
+  // The S3 never offers its USB, flash, PSRAM or UART0 pins, nor GPIO45,
+  // and GPIO 22 to 25 do not exist.
+  const int never[] = {19, 20, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 43, 44, 45, 49, -1};
+  for (unsigned i = 0; i < sizeof(never) / sizeof(never[0]); i++) CHECK(esp32s3Caps(never[i]) == 0);
+  int offered = 0;
+  for (int pin = 0; pin <= 48; pin++) {
+    uint8_t c = esp32s3Caps(pin);
+    if (!c) continue;
+    offered++;
+    // ADC1 is 1 to 10; 0, 3 and 46 are strapping pins.
+    CHECK((c & CAP_ADC) == ((pin >= 1 && pin <= 10) ? CAP_ADC : 0));
+    CHECK((c & CAP_STRAP) == ((pin == 0 || pin == 3 || pin == 46) ? CAP_STRAP : 0));
+    CHECK((c & (CAP_IN | CAP_PULLUP | CAP_OUT | CAP_PWM | CAP_SERVO)) == (CAP_IN | CAP_PULLUP | CAP_OUT | CAP_PWM | CAP_SERVO));
+  }
+  // 0 to 18, 21, 38 to 42, and 46 to 48. 38 or 48 is the RGB LED.
+  CHECK(offered == 28);
+  CHECK(esp32s3Caps(38) && esp32s3Caps(48) && esp32s3Caps(21) && esp32s3Caps(47));
+  // The S3's bus pins are pins it offers.
+  for (int i = 0; i < 3; i++) CHECK(esp32s3Caps(BOARD_ESP32S3.spi[i]) != 0);
+  CHECK(BOARD_ESP32S3.spi[3] == -1 && esp32s3Caps(BOARD_ESP32S3.i2c[0]) && esp32s3Caps(BOARD_ESP32S3.i2c[1]));
+
+  // The classic ESP32 and the ESP8266 flag theirs too.
+  const int esp32Strap[] = {0, 2, 5, 12, 15};
+  for (unsigned i = 0; i < 5; i++) CHECK(esp32Caps(esp32Strap[i]) & CAP_STRAP);
+  CHECK(!(esp32Caps(4) & CAP_STRAP) && !(esp32Caps(13) & CAP_STRAP) && !(esp32Caps(34) & CAP_STRAP));
+  CHECK((esp8266Caps(0) & CAP_STRAP) && (esp8266Caps(2) & CAP_STRAP) && (esp8266Caps(15) & CAP_STRAP));
+  CHECK(!(esp8266Caps(4) & CAP_STRAP) && !(esp8266Caps(16) & CAP_STRAP));
+  for (int pin = 0; pin < 20; pin++) CHECK(!(unoCaps(pin) & CAP_STRAP) && !(picoWCaps(pin) & CAP_STRAP));
+
+  // The ESP-01 offers GPIO0 and GPIO2 only, both strapping pins; 1 and 3
+  // stay its serial port.
+  for (int pin = -1; pin <= 48; pin++) {
+    uint8_t c = esp01Caps(pin);
+    if (pin == 0 || pin == 2) {
+      CHECK(c == (CAP_IN | CAP_PULLUP | CAP_OUT | CAP_PWM | CAP_SERVO | CAP_STRAP));
+    } else {
+      CHECK(c == 0);
+    }
+  }
+
+#if !OMNI_SMALL_BOARD
+  FakeHal hal;
+  Core s3("s3", "fw", BOARD_ESP32S3, hal);
+  std::string d = run(s3, "{\"cmd\":\"describe\"}");
+  CHECK(has(d, "\"board\":\"esp32s3\""));
+  CHECK(has(d, "{\"pin\":0,\"caps\":[\"in\",\"pullup\",\"out\",\"pwm\",\"servo\",\"strap\"]}"));
+  CHECK(has(d, "{\"pin\":3,\"caps\":[\"in\",\"pullup\",\"out\",\"pwm\",\"servo\",\"adc\",\"strap\"]}"));
+  CHECK(has(d, "{\"pin\":11,\"caps\":[\"in\",\"pullup\",\"out\",\"pwm\",\"servo\"]}"));
+  CHECK(has(d, "{\"pin\":48,") && !has(d, "{\"pin\":45,") && !has(d, "{\"pin\":43,") && !has(d, "{\"pin\":35,"));
+  CHECK(has(run(s3, "{\"cmd\":\"pin.mode\",\"pin\":48,\"mode\":\"out\"}"), "\"event\":\"ack\""));
+  CHECK(has(run(s3, "{\"cmd\":\"pin.mode\",\"pin\":45,\"mode\":\"in\"}"), "pin not available"));
+  CHECK(has(run(s3, "{\"cmd\":\"pin.mode\",\"pin\":20,\"mode\":\"in\"}"), "pin not available"));
+  CHECK(has(run(s3, "{\"cmd\":\"pin.mode\",\"pin\":11,\"mode\":\"adc\"}"), "cannot do that mode"));
+  CHECK(has(run(s3, "{\"cmd\":\"pin.mode\",\"pin\":10,\"mode\":\"adc\"}"), "\"event\":\"ack\""));
+  // The S3's SPI and I2C defaults.
+  Bench b(BOARD_ESP32S3);
+  CHECK(has(b.run("{\"cmd\":\"periph.set\",\"type\":\"nfc_rc522\",\"pins\":{\"ss\":10,\"rst\":7}}"), "\"event\":\"ack\""));
+  CHECK(has(b.run("{\"cmd\":\"periph.set\",\"type\":\"bme280\"}"), "\"event\":\"ack\""));
+  d = b.run("{\"cmd\":\"describe\"}");
+  CHECK(has(d, "{\"type\":\"nfc_rc522\",\"pins\":{\"ss\":10,\"rst\":7,\"sck\":12,\"miso\":13,\"mosi\":11}}"));
+  CHECK(has(d, "{\"type\":\"bme280\",\"pins\":{\"sda\":8,\"scl\":9},\"address\":118}"));
+#endif
+
+  // The ESP-01 has no SPI bus, so no RC522, and its I2C is on 0 and 2. (It
+  // is a Wi-Fi board, so the Uno's limits leave out the bus check.)
+  Bench e(BOARD_ESP01);
+  std::string ed = e.run("{\"cmd\":\"describe\"}");
+#if !OMNI_SMALL_BOARD
+  CHECK(has(e.run("{\"cmd\":\"periph.set\",\"type\":\"nfc_rc522\",\"pins\":{\"ss\":0}}"), "no pins for that part's bus"));
+  CHECK(has(ed, "\"board\":\"esp01\"") && !has(ed, "\"nfc_rc522\"") && has(ed, "\"periphTypes\":[\"ir\",\"rf\","));
+#endif
+  CHECK(has(ed, "\"pins\":[{\"pin\":0,\"caps\":[\"in\",\"pullup\",\"out\",\"pwm\",\"servo\",\"strap\"]},{\"pin\":2,"));
+  Settings stored = Bench::blank();
+  stored.periph.nfc = PERIPH_NFC_RC522;
+  stored.periph.nfcSs = 0;
+  sanitizeSettings(stored, BOARD_ESP01);
+  CHECK(stored.periph.nfc == PERIPH_NONE);
+#if OMNI_HAS_I2C
+  CHECK(has(e.run("{\"cmd\":\"periph.set\",\"type\":\"lcd_i2c\"}"), "\"event\":\"ack\""));
+  CHECK(has(e.run("{\"cmd\":\"describe\"}"), "{\"type\":\"lcd_i2c\",\"pins\":{\"sda\":0,\"scl\":2},\"address\":39}"));
+  CHECK(has(e.run("{\"cmd\":\"pin.mode\",\"pin\":0,\"mode\":\"out\"}"), "pin not available"));
+#endif
+}
+
+// Settings version 6 reads every older layout.
+static void testSettingsUpgrade() {
+  SettingsV5 v5;
+  memset(&v5, 0, sizeof(v5));
+  v5.magic = SETTINGS_MAGIC_V5;
+  strcpy(v5.node, "porch");
+#if OMNI_HAS_WIFI
+  strcpy(v5.ssid, "net");
+  strcpy(v5.password, "longenough");
+#endif
+  // Pins every board in the test can take.
+  v5.periph.irPin = 4;
+  v5.periph.rfPin = 2;
+  v5.periph.nfc = PERIPH_NFC_RC522;
+  v5.periph.nfcSs = 5;
+  v5.periph.nfcRst = 14;
+  v5.periph.parts[0] = {PERIPH_DHT22, 15, 0};
+#if !OMNI_SMALL_BOARD
+  v5.periph.parts[1] = {PERIPH_WS2812, 16, 30};
+  v5.periph.parts[2] = {PERIPH_BH1750, -1, 0x5C};
+#endif
+#if OMNI_HAS_UPDATE
+  for (int i = 0; i < 32; i++) v5.key[i] = (uint8_t)i;
+  v5.hasKey = 1;
+  v5.imageSize = 123456;
+  v5.counter = 1764666001123ULL;
+#endif
+#if OMNI_HAS_SLEEP
+  v5.sleep = {10, 4, 1, 20};
+#endif
+  // Flash holds the version 5 bytes; the room the new layout adds was never
+  // written, which reads as 0xFF.
+  Settings s;
+  memset(&s, 0xFF, sizeof(s));
+  memcpy(&s, &v5, sizeof(v5));
+  CHECK(upgradeSettings(s));
+  CHECK(s.magic == SETTINGS_MAGIC && strcmp(s.node, "porch") == 0);
+#if OMNI_HAS_WIFI
+  CHECK(strcmp(s.ssid, "net") == 0 && strcmp(s.password, "longenough") == 0);
+#endif
+  CHECK(s.periph.irPin == 4 && s.periph.rfPin == 2 && s.periph.nfc == PERIPH_NFC_RC522);
+  CHECK(s.periph.nfcSs == 5 && s.periph.nfcRst == 14);
+  const Part& dht = s.periph.parts[0];
+  CHECK(dht.type == PERIPH_DHT22 && dht.pin == 15 && dht.arg == 0 && dht.pin2 == -1);
+#if !OMNI_SMALL_BOARD
+  CHECK(s.periph.parts[1].type == PERIPH_WS2812 && s.periph.parts[1].pin == 16 && s.periph.parts[1].arg == 30);
+  CHECK(s.periph.parts[2].type == PERIPH_BH1750 && s.periph.parts[2].arg == 0x5C && s.periph.parts[2].pin2 == -1);
+  for (int i = 3; i < MAX_PARTS; i++) CHECK(s.periph.parts[i].type == PERIPH_NONE);
+#endif
+#if OMNI_HAS_UPDATE
+  CHECK(s.hasKey == 1 && s.key[0] == 0 && s.key[31] == 31 && s.imageSize == 123456 && s.counter == 1764666001123ULL);
+#endif
+#if OMNI_HAS_SLEEP
+  CHECK(s.sleep.minutes == 10 && s.sleep.pin == 4 && s.sleep.level == 1 && s.sleep.awakeS == 20);
+#endif
+  // The parts are still valid on the board, and the layout is not read again.
+  Settings again = s;
+  CHECK(!upgradeSettings(again) && memcmp(&again, &s, sizeof(s)) == 0);
+  sanitizeSettings(again, OMNI_SMALL_BOARD ? BOARD_UNO : BOARD_ESP32);
+  CHECK(again.periph.parts[0].type == PERIPH_DHT22 && again.periph.parts[0].pin == 15);
+  CHECK(again.periph.irPin == 4 && again.periph.rfPin == 2 && again.periph.nfc == PERIPH_NFC_RC522);
+#if !OMNI_SMALL_BOARD
+  CHECK(again.periph.parts[1].type == PERIPH_WS2812 && again.periph.parts[2].type == PERIPH_BH1750);
+#endif
+
+  // Version 4 had the NFC reader and nothing after it: what flash holds
+  // past it was never written by that firmware, so it is dropped.
+  SettingsV5 v4 = v5;
+  v4.magic = SETTINGS_MAGIC_V4;
+  memset(&s, 0xFF, sizeof(s));
+  memcpy(&s, &v4, sizeof(v4));
+  CHECK(upgradeSettings(s));
+  CHECK(s.magic == SETTINGS_MAGIC && s.periph.irPin == 4 && s.periph.rfPin == 2 && s.periph.nfc == PERIPH_NFC_RC522);
+  for (int i = 0; i < MAX_PARTS; i++) CHECK(s.periph.parts[i].type == PERIPH_NONE);
+#if OMNI_HAS_UPDATE
+  CHECK(s.hasKey == 0 && s.imageSize == 0 && s.counter == 0);
+#endif
+#if OMNI_HAS_SLEEP
+  CHECK(s.sleep.minutes == 0);
+#endif
+  // Version 3 added the RF pin to version 2's IR pin.
+  SettingsV5 v3 = v5;
+  v3.magic = SETTINGS_MAGIC_V3;
+  memcpy(&s, &v3, sizeof(v3));
+  CHECK(upgradeSettings(s) && s.periph.irPin == 4 && s.periph.rfPin == 2 && s.periph.nfc == PERIPH_NONE);
+  SettingsV5 v2 = v5;
+  v2.magic = SETTINGS_MAGIC_V2;
+  memcpy(&s, &v2, sizeof(v2));
+  CHECK(upgradeSettings(s) && s.periph.irPin == 4 && s.periph.rfPin == -1 && s.periph.nfcSs == -1);
+  CHECK(strcmp(s.node, "porch") == 0);
+  // Flash never written starts empty, and is written once something is set.
+  memset(&s, 0xFF, sizeof(s));
+  CHECK(!upgradeSettings(s));
+  CHECK(s.magic == SETTINGS_MAGIC && s.node[0] == 0 && s.periph.irPin == -1 && s.periph.parts[0].type == PERIPH_NONE);
+}
+
+// A part's second pin is held like its first.
+static void testSecondPin() {
+  Periphs p = noPeriphs();
+  p.parts[0] = {PERIPH_DHT22, 5, 0, 6};
+  int8_t pins[PERIPH_PINS_MAX];
+  CHECK(periphPins(p, BOARD_HOST, PERIPH_DHT22, pins) == 2 && pins[0] == 5 && pins[1] == 6);
+  CHECK(checkPeriphs(p, BOARD_HOST, PERIPH_DHT22) == PERIPH_OK);
+  p.irPin = 6;
+  CHECK(checkPeriphs(p, BOARD_HOST, PERIPH_IR) == PERIPH_IS_PART);
+  CHECK(checkPeriphs(p, BOARD_HOST, PERIPH_DHT22) == PERIPH_IS_IR);
+  p.irPin = -1;
+  p.parts[0].pin2 = 5;
+  CHECK(checkPeriphs(p, BOARD_HOST, PERIPH_DHT22) == PERIPH_SAME_PIN);
+  p.parts[0].pin2 = 17;  // in only on the host board
+  CHECK(checkPeriphs(p, BOARD_HOST, PERIPH_DHT22) == PERIPH_NOT_OUTPUT);
+  p.parts[0].pin2 = 6;
+  FakeHal hal;
+  Core core("node", "fw", BOARD_HOST, hal);
+  core.setPeriphs(p);
+  CHECK(core.capsOf(6) == 0 && core.capsOf(7) != 0);
+  CHECK(has(run(core, "{\"cmd\":\"describe\"}"), "{\"type\":\"dht22\",\"pins\":{\"data\":5,\"pin2\":6}}"));
+  CHECK(has(run(core, "{\"cmd\":\"pin.mode\",\"pin\":6,\"mode\":\"in\"}"), "pin not available"));
+  // No type this firmware drives takes a second pin yet, so periph.set
+  // gives none and stored ones are dropped at boot.
+  Settings s = Bench::blank();
+  s.periph = p;
+  sanitizeSettings(s, BOARD_HOST);
+  CHECK(s.periph.parts[0].type == PERIPH_DHT22 && s.periph.parts[0].pin == 5 && s.periph.parts[0].pin2 == -1);
+  Bench b;
+  CHECK(has(b.run("{\"cmd\":\"periph.set\",\"type\":\"dht22\",\"pins\":{\"data\":5}}"), "\"event\":\"ack\""));
+  CHECK(b.settings.periph.parts[0].pin2 == -1);
+  CHECK(has(b.run("{\"cmd\":\"periph.set\",\"type\":\"dht22\",\"pins\":{\"data\":5,\"pin2\":6}}"), "pins has a name"));
+}
+
+#if OMNI_HAS_I2C
+// Two I2C parts never share an address.
+static void testI2cAddresses() {
+  CHECK(i2cAddressValid(PERIPH_LCD_I2C, 0x27) && i2cAddressValid(PERIPH_LCD_I2C, 0x20));
+  CHECK(i2cAddressValid(PERIPH_LCD_I2C, 0x38) && i2cAddressValid(PERIPH_LCD_I2C, 0x3F));
+  CHECK(!i2cAddressValid(PERIPH_LCD_I2C, 0x1F) && !i2cAddressValid(PERIPH_LCD_I2C, 0x28));
+  CHECK(!i2cAddressValid(PERIPH_LCD_I2C, 0x37) && !i2cAddressValid(PERIPH_LCD_I2C, 0x40));
+  CHECK(i2cAddressValid(PERIPH_BME280, 0x77) && !i2cAddressValid(PERIPH_AHT20, 0x39));
+  CHECK(!i2cAddressValid(PERIPH_DHT22, 0) && !i2cAddressValid(PERIPH_NFC_PN532, 0x25));
+  Bench b;
+  CHECK(has(b.run("{\"cmd\":\"periph.set\",\"type\":\"lcd_i2c\",\"address\":48}"), "not one this part answers at"));
+  CHECK(has(b.run("{\"cmd\":\"periph.set\",\"type\":\"lcd_i2c\",\"pins\":{\"data\":3}}"), "pins has a name"));
+  CHECK(has(b.run("{\"cmd\":\"periph.set\",\"type\":\"lcd_i2c\"}"), "\"event\":\"ack\""));
+  CHECK(has(b.run("{\"cmd\":\"describe\"}"), "{\"type\":\"lcd_i2c\",\"pins\":{\"sda\":14,\"scl\":15},\"address\":39}"));
+  // An AHT20 answers only at 0x38, where a PCF8574A backpack can sit too.
+  CHECK(has(b.run("{\"cmd\":\"periph.set\",\"type\":\"aht20\"}"), "\"event\":\"ack\""));
+  CHECK(has(b.run("{\"cmd\":\"periph.set\",\"type\":\"lcd_i2c\",\"address\":56}"), "another I2C part answers at that address"));
+  CHECK(findPart(b.settings.periph, PERIPH_LCD_I2C)->arg == 0);
+  // The PN532 is 0x24 and a BH1750 0x23, both in a PCF8574's range.
+  CHECK(has(b.run("{\"cmd\":\"periph.set\",\"type\":\"nfc_pn532\"}"), "\"event\":\"ack\""));
+  CHECK(has(b.run("{\"cmd\":\"periph.set\",\"type\":\"lcd_i2c\",\"address\":36}"), "another I2C part"));
+  CHECK(has(b.run("{\"cmd\":\"periph.set\",\"type\":\"bh1750\"}"), "\"event\":\"ack\""));
+  CHECK(has(b.run("{\"cmd\":\"periph.set\",\"type\":\"lcd_i2c\",\"address\":35}"), "another I2C part"));
+  CHECK(has(b.run("{\"cmd\":\"periph.set\",\"type\":\"lcd_i2c\",\"address\":63}"), "\"event\":\"ack\""));
+  CHECK(has(b.run("{\"cmd\":\"describe\"}"), "\"address\":63}"));
+  // The LCD at 0x23 first: a BH1750 at its default is refused, at 0x5C taken.
+  Bench c;
+  CHECK(has(c.run("{\"cmd\":\"periph.set\",\"type\":\"lcd_i2c\",\"address\":35}"), "\"event\":\"ack\""));
+  CHECK(has(c.run("{\"cmd\":\"periph.set\",\"type\":\"bh1750\"}"), "another I2C part"));
+  CHECK(has(c.run("{\"cmd\":\"periph.set\",\"type\":\"bh1750\",\"address\":92}"), "\"event\":\"ack\""));
+  // Two parts at one address in flash: the later one goes at boot.
+  Settings s = Bench::blank();
+  s.periph.parts[0] = {PERIPH_AHT20, -1, 0, -1};
+  s.periph.parts[1] = {PERIPH_LCD_I2C, -1, 0x38, -1};
+  s.periph.parts[2] = {PERIPH_SHT3X, -1, 0, -1};
+  sanitizeSettings(s, BOARD_ESP32);
+  CHECK(s.periph.parts[0].type == PERIPH_AHT20 && s.periph.parts[1].type == PERIPH_SHT3X);
+  CHECK(s.periph.parts[2].type == PERIPH_NONE);
+  s = Bench::blank();
+  s.periph.nfc = PERIPH_NFC_PN532;
+  s.periph.parts[0] = {PERIPH_LCD_I2C, -1, 0x24, -1};
+  sanitizeSettings(s, BOARD_ESP32);
+  CHECK(s.periph.nfc == PERIPH_NFC_PN532 && s.periph.parts[0].type == PERIPH_NONE);
+  // The scan names the backpack across both ranges.
+  CHECK(strcmp(i2cPartName(0x20), "pcf8574 (lcd backpack)") == 0 && strcmp(i2cPartName(0x3F), "pcf8574 (lcd backpack)") == 0);
+  CHECK(strcmp(i2cPartName(0x24), "nfc_pn532") == 0 && strcmp(i2cPartName(0x38), "aht20") == 0);
+}
+
+static std::string lcdText(const char* text) {
+  uint8_t line[LCD_COLS];
+  lcdLine(text, line);
+  return std::string((const char*)line, LCD_COLS);
+}
+
+static void testLcdText() {
+  CHECK(lcdText("Hello") == "Hello           ");
+  CHECK(lcdText("") == std::string(16, ' '));
+  CHECK(lcdText("0123456789abcdefXYZ") == "0123456789abcdef");
+  CHECK(lcdText("21.5\xC2\xB0" "C") == "21.5\xDF" "C          ");
+  CHECK(lcdText("caf\xC3\xA9!") == "caf?!           ");
+  CHECK(lcdText("a\tb\x7F") == "a?b?            ");
+  // A 4-byte character is one '?', a stray continuation byte one, and a
+  // character cut off at the end one.
+  CHECK(lcdText("\xF0\x9F\x92\xA1 on") == "? on            ");
+  CHECK(lcdText("\xB0x") == "?x              ");
+  CHECK(lcdText("ab\xE2\x82") == "ab?             ");
+  // The cut counts characters, not bytes.
+  std::string degrees;
+  for (int i = 0; i < 20; i++) degrees += "\xC2\xB0";
+  CHECK(lcdText(degrees.c_str()) == std::string(16, '\xDF'));
+}
+
+static void testLcd() {
+  Bench b;
+  b.hal.lcdAt = 0x27;
+  CHECK(has(b.run("{\"cmd\":\"lcd.text\",\"l1\":\"x\"}"), "no LCD is set, periph.set lcd_i2c first"));
+  CHECK(has(b.run("{\"cmd\":\"periph.set\",\"type\":\"lcd_i2c\",\"id\":1}"), "\"cmd\":\"periph.set\",\"type\":\"lcd_i2c\",\"id\":1"));
+  // Text sent before the LCD is set up is kept, and shown once it is.
+  CHECK(has(b.run("{\"cmd\":\"lcd.text\",\"l1\":\"Temp 21.5\xC2\xB0" "C\",\"l2\":\"Door open\",\"id\":2}"),
+            "{\"node\":\"bench\",\"event\":\"ack\",\"cmd\":\"lcd.text\",\"id\":2}"));
+  // Nothing goes to it in its first 40 ms after power.
+  b.after(49, 1);
+  CHECK(b.hal.lcdWrites == 0);
+  // Each poll does one set up step and returns, so the loop never waits.
+  int before = b.hal.lcdWrites;
+  b.after(1, 1);
+  CHECK(b.hal.lcdWrites - before == 2);  // the backlight, then the first 3
+  b.after(4, 1);
+  CHECK(b.hal.lcdWrites - before == 2);  // 4.1 ms before the second
+  b.after(60, 1);
+  CHECK(b.hal.lcd.ready() && b.hal.lcd.tooSoon == 0 && b.hal.lcd.light);
+  CHECK(b.hal.lcd.line(0) == "Temp 21.5\xDF" "C     ");
+  CHECK(b.hal.lcd.line(1) == "Door open       ");
+  // Only a line that changed is written again: its address and 16 characters.
+  before = b.hal.lcdWrites;
+  b.run("{\"cmd\":\"lcd.text\",\"l2\":\"Door shut\"}");
+  b.after(10, 1);
+  CHECK(b.hal.lcd.line(1) == "Door shut       " && b.hal.lcd.line(0) == "Temp 21.5\xDF" "C     ");
+  CHECK(b.hal.lcdWrites - before == 17);
+  CHECK(has(b.run("{\"cmd\":\"lcd.backlight\",\"value\":false,\"id\":3}"), "\"cmd\":\"lcd.backlight\",\"value\":0,\"id\":3"));
+  b.after(10, 1);
+  CHECK(!b.hal.lcd.light);
+  CHECK(has(b.run("{\"cmd\":\"lcd.clear\",\"id\":4}"), "\"cmd\":\"lcd.clear\",\"id\":4"));
+  b.after(10, 1);
+  CHECK(b.hal.lcd.line(0) == std::string(16, ' ') && b.hal.lcd.line(1) == std::string(16, ' ') && !b.hal.lcd.light);
+  CHECK(has(b.run("{\"cmd\":\"lcd.backlight\",\"value\":true}"), "\"value\":1"));
+  b.after(10, 1);
+  CHECK(b.hal.lcd.light);
+  CHECK(has(b.run("{\"cmd\":\"lcd.text\"}"), "needs l1, l2 or both"));
+  CHECK(has(b.run("{\"cmd\":\"lcd.text\",\"l1\":5}"), "l1 and l2 are text"));
+  CHECK(has(b.run("{\"cmd\":\"lcd.backlight\"}"), "needs value"));
+  CHECK(has(b.run("{\"cmd\":\"lcd.blink\"}"), "unknown command"));
+  // An LCD that stops answering is set up again 2 s later, and shows its
+  // text again.
+  b.hal.lcdAt = 0;
+  b.run("{\"cmd\":\"lcd.text\",\"l1\":\"back\"}");
+  b.after(10, 1);
+  b.hal.lcd.reset();
+  b.hal.lcdAt = 0x27;
+  int quiet = b.hal.lcdWrites;
+  b.after(1980, 10);
+  CHECK(b.hal.lcdWrites == quiet && !b.hal.lcd.ready());
+  b.after(100, 1);
+  CHECK(b.hal.lcd.ready() && b.hal.lcd.line(0) == "back            " && b.hal.lcd.tooSoon == 0);
+  // Moved to another address, it is set up from the start, blank.
+  CHECK(has(b.run("{\"cmd\":\"periph.set\",\"type\":\"lcd_i2c\",\"address\":63}"), "\"event\":\"ack\""));
+  b.hal.lcd.reset();
+  b.hal.lcdAt = 0x3F;
+  b.after(100, 1);
+  CHECK(b.hal.lcd.ready() && b.hal.lcd.line(0) == std::string(16, ' '));
+  // A line longer than a field is refused, never cut in the middle.
+  std::string tooLong(OMNI_TEXT_MAX, 'x');
+  CHECK(has(b.run(("{\"cmd\":\"lcd.text\",\"l1\":\"" + tooLong + "\"}").c_str()), "value too long"));
+}
+#endif
+
+static void testTones() {
+  Bench b;
+  CHECK(has(b.run("{\"cmd\":\"pin.tone\",\"pin\":5,\"hz\":440,\"ms\":100}"), "set pin.mode pwm first"));
+  run(b.core, "{\"cmd\":\"pin.mode\",\"pin\":5,\"mode\":\"pwm\"}");
+  run(b.core, "{\"cmd\":\"pin.mode\",\"pin\":6,\"mode\":\"pwm\"}");
+  const char* badHz[] = {"{\"cmd\":\"pin.tone\",\"pin\":5,\"hz\":30,\"ms\":100}",
+                         "{\"cmd\":\"pin.tone\",\"pin\":5,\"hz\":20001,\"ms\":100}",
+                         "{\"cmd\":\"pin.tone\",\"pin\":5,\"ms\":100}", "{\"cmd\":\"pin.tone\",\"pin\":5,\"hz\":-1,\"ms\":100}"};
+  for (unsigned i = 0; i < sizeof(badHz) / sizeof(badHz[0]); i++) CHECK(has(b.run(badHz[i]), "hz is 0 to stop, or 31 to 20000"));
+  const char* badMs[] = {"{\"cmd\":\"pin.tone\",\"pin\":5,\"hz\":440}", "{\"cmd\":\"pin.tone\",\"pin\":5,\"hz\":440,\"ms\":0}",
+                         "{\"cmd\":\"pin.tone\",\"pin\":5,\"hz\":440,\"ms\":60001}"};
+  for (unsigned i = 0; i < sizeof(badMs) / sizeof(badMs[0]); i++) CHECK(has(b.run(badMs[i]), "ms is 1 to 60000"));
+  CHECK(has(b.run("{\"cmd\":\"pin.tone\",\"pin\":99,\"hz\":440,\"ms\":100}"), "pin not available"));
+  CHECK(b.hal.tones.empty());
+
+  // A tone plays for ms, then the pin goes quiet and reads 0.
+  run(b.core, "{\"cmd\":\"pwm.write\",\"pin\":5,\"value\":40}");
+  unsigned long start = b.hal.now;
+  CHECK(has(b.run("{\"cmd\":\"pin.tone\",\"pin\":5,\"hz\":440,\"ms\":200,\"id\":4}"),
+            "{\"node\":\"bench\",\"event\":\"ack\",\"cmd\":\"pin.tone\",\"pin\":5,\"id\":4}"));
+  CHECK(b.hal.tones.size() == 1 && b.hal.tones[0].pin == 5 && b.hal.tones[0].hz == 440);
+  b.after(190, 10);
+  CHECK(b.hal.tones.size() == 1);
+  b.after(10, 10);
+  CHECK(b.hal.tones.size() == 2 && b.hal.tones[1].hz == 0 && b.hal.tones[1].at == start + 200);
+  CHECK(has(b.run("{\"cmd\":\"pin.read\",\"pin\":5}"), "\"value\":0"));
+  b.after(500, 50);
+  CHECK(b.hal.tones.size() == 2);
+  // hz 0 stops it at once.
+  b.run("{\"cmd\":\"pin.tone\",\"pin\":5,\"hz\":1000,\"ms\":5000}");
+  CHECK(has(b.run("{\"cmd\":\"pin.tone\",\"pin\":5,\"hz\":0,\"id\":6}"), "\"cmd\":\"pin.tone\",\"pin\":5,\"id\":6"));
+  CHECK(b.hal.tones.size() == 4 && b.hal.tones[3].hz == 0);
+  b.after(6000, 100);
+  CHECK(b.hal.tones.size() == 4);
+  // A board with no timer free for it says so, and plays nothing.
+  b.hal.toneOk = false;
+  CHECK(has(b.run("{\"cmd\":\"pin.tone\",\"pin\":5,\"hz\":440,\"ms\":100}"),
+            OMNI_SMALL_BOARD ? "a tone takes the PWM of pins 3 and 11" : "no timer is free for a tone"));
+  b.hal.toneOk = true;
+  size_t calls = b.hal.tones.size();
+  b.after(200, 10);
+  CHECK(b.hal.tones.size() == calls);
+  // A new mode or a pwm.write on the pin stops it first.
+  b.run("{\"cmd\":\"pin.tone\",\"pin\":5,\"hz\":440,\"ms\":1000}");
+  run(b.core, "{\"cmd\":\"pin.mode\",\"pin\":5,\"mode\":\"out\"}");
+  CHECK(b.hal.tones.back().hz == 0 && b.hal.tones.size() == calls + 2);
+  run(b.core, "{\"cmd\":\"pin.mode\",\"pin\":5,\"mode\":\"pwm\"}");
+  b.run("{\"cmd\":\"pin.tone\",\"pin\":5,\"hz\":440,\"ms\":1000}");
+  run(b.core, "{\"cmd\":\"pwm.write\",\"pin\":5,\"value\":50}");
+  CHECK(b.hal.tones.back().hz == 0 && b.hal.pwm[5] == 50);
+  // Re-sending the pin's mode changes nothing, so a tone keeps playing.
+  b.run("{\"cmd\":\"pin.tone\",\"pin\":5,\"hz\":440,\"ms\":1000}");
+  calls = b.hal.tones.size();
+  run(b.core, "{\"cmd\":\"pin.mode\",\"pin\":5,\"mode\":\"pwm\"}");
+  CHECK(b.hal.tones.size() == calls);
+  // One plays at a time: a tone on another pin stops the first.
+  b.run("{\"cmd\":\"pin.tone\",\"pin\":6,\"hz\":880,\"ms\":1000}");
+  CHECK(b.hal.tones.size() == calls + 2 && b.hal.tones[calls].pin == 5 && b.hal.tones[calls].hz == 0);
+  CHECK(b.hal.tones[calls + 1].pin == 6 && b.hal.tones[calls + 1].hz == 880);
+  b.after(1000, 100);
+  CHECK(b.hal.tones.back().pin == 6 && b.hal.tones.back().hz == 0);
+  b.hal.tones.clear();
+#if OMNI_SMALL_BOARD
+  CHECK(has(b.run("{\"cmd\":\"pin.melody\",\"pin\":5,\"notes\":\"440:100\"}"), "plays single tones only"));
+  CHECK(b.hal.tones.empty());
+#else
+  // A melody plays each note for its time on one timeline, a rest as hz 0,
+  // then stops.
+  start = b.hal.now;
+  CHECK(has(b.run("{\"cmd\":\"pin.melody\",\"pin\":5,\"notes\":\"440:100,0:50,880:100\",\"id\":7}"),
+            "{\"node\":\"bench\",\"event\":\"ack\",\"cmd\":\"pin.melody\",\"pin\":5,\"id\":7}"));
+  b.after(400, 5);
+  const int want[][2] = {{440, 0}, {0, 100}, {880, 150}, {0, 250}};
+  CHECK(b.hal.tones.size() == 4);
+  for (unsigned i = 0; i < 4 && i < b.hal.tones.size(); i++) {
+    CHECK(b.hal.tones[i].pin == 5 && b.hal.tones[i].hz == want[i][0] && b.hal.tones[i].at == start + want[i][1]);
+  }
+  // 64 notes do not fit a field, so they come as one long string.
+  std::string notes;
+  for (int i = 0; i < 64; i++) notes += (i ? "," : "") + std::to_string(400 + i) + ":10";
+  b.hal.tones.clear();
+  CHECK(has(b.run(("{\"cmd\":\"pin.melody\",\"pin\":5,\"notes\":\"" + notes + "\"}").c_str()), "\"event\":\"ack\""));
+  b.after(700, 5);
+  CHECK(b.hal.tones.size() == 65 && b.hal.tones[63].hz == 463 && b.hal.tones[64].hz == 0);
+  const char* badNotes[] = {"440", "440:", "440:0", "20:100", "440:10001", "440:100,", ",440:100", "440:100;880:100",
+                            "abc", "", "440:100,,880:100", "4400000:1", "440 :100"};
+  for (unsigned i = 0; i < sizeof(badNotes) / sizeof(badNotes[0]); i++) {
+    std::string line = std::string("{\"cmd\":\"pin.melody\",\"pin\":5,\"notes\":\"") + badNotes[i] + "\"}";
+    CHECK(has(b.run(line.c_str()), "notes is up to 64 hz:ms pairs"));
+  }
+  CHECK(has(b.run(("{\"cmd\":\"pin.melody\",\"pin\":5,\"notes\":\"" + notes + ",500:10\"}").c_str()), "notes is up to 64"));
+  CHECK(has(b.run("{\"cmd\":\"pin.melody\",\"pin\":5}"), "notes is up to 64"));
+  // A bad melody leaves the one playing alone.
+  b.run("{\"cmd\":\"pin.melody\",\"pin\":5,\"notes\":\"440:1000\"}");
+  calls = b.hal.tones.size();
+  b.run("{\"cmd\":\"pin.melody\",\"pin\":5,\"notes\":\"x\"}");
+  CHECK(b.hal.tones.size() == calls);
+  // A note the board cannot play mid-melody ends it.
+  b.run("{\"cmd\":\"pin.melody\",\"pin\":5,\"notes\":\"440:100,500:100,600:100\"}");
+  b.hal.toneOk = false;
+  calls = b.hal.tones.size();
+  b.after(300, 10);
+  CHECK(b.hal.tones.size() == calls + 2 && b.hal.tones.back().hz == 0);
+  b.hal.toneOk = true;
+
+  Note parsed[4];
+  CHECK(parseNotes("31:1,20000:10000", 16, parsed, 4) == 2 && parsed[0].hz == 31 && parsed[1].ms == 10000);
+  CHECK(parseNotes("440:100,440:100", 15, parsed, 1) == -1);
+  // Only len characters are read, as the long string is not terminated.
+  CHECK(parseNotes("440:100,junk", 7, parsed, 4) == 1);
+#endif
+}
+
+// describe fits one datagram on the boards this firmware adds too.
+static void testNewDescribeFits() {
+#if !OMNI_SMALL_BOARD
+  const BoardProfile* boards[] = {&BOARD_ESP32S3, &BOARD_ESP01};
+  for (unsigned b = 0; b < sizeof(boards) / sizeof(boards[0]); b++) {
+    FakeHal hal;
+    Core core("abcdefghijklmnopqrstuvw", "omniflow-node/2 esp32s3", *boards[b], hal);
+    for (int pin = 0; pin < MAX_PINS; pin++) {
+      uint8_t caps = boards[b]->caps(pin);
+      if (!caps) continue;
+      char line[80];
+      snprintf(line, sizeof(line), "{\"cmd\":\"pin.mode\",\"pin\":%d,\"mode\":\"in_pullup\"}", pin);
+      CHECK(has(run(core, line), "\"event\":\"ack\""));
+    }
+    std::string d = run(core, "{\"cmd\":\"describe\",\"id\":2147483647}");
+    if (d.size() > 3072) printf("describe for %s is %u bytes\n", boards[b]->name, (unsigned)d.size());
+    CHECK(d.size() <= 3072);
+  }
+#endif
+}
+
 int main() {
   // NEC: LG power, the classic MSB-first 0x20DF10EF, is address 4, command 8.
   CHECK(necFrame(4, 8) == necFromMsbCode(0x20DF10EF));
@@ -2073,10 +2581,20 @@ int main() {
 #if OMNI_HAS_SLEEP
   testSleep();
 #endif
+  testNewProfiles();
+  testSettingsUpgrade();
+  testSecondPin();
+#if OMNI_HAS_I2C
+  testI2cAddresses();
+  testLcdText();
+  testLcd();
+#endif
+  testTones();
 #ifndef OMNI_SMALL
   testPicoCore();
   testDescribeFits();
 #endif
+  testNewDescribeFits();
 
   // Bad input never crashes and always answers.
   FakeHal hal;

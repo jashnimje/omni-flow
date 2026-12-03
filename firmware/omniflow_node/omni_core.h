@@ -26,6 +26,9 @@ enum Cap : uint8_t {
   CAP_SERVO = 8,
   CAP_ADC = 16,
   CAP_PULLUP = 32,  // an internal pull-up, for in_pullup
+  // A boot strapping pin: it works, but a part that pulls it the wrong way
+  // at power on stops the board from starting. describe lists it as "strap".
+  CAP_STRAP = 64,
 };
 
 enum Mode : uint8_t { MODE_NONE, MODE_IN, MODE_IN_PULLUP, MODE_OUT, MODE_PWM, MODE_SERVO, MODE_ADC };
@@ -44,7 +47,8 @@ const int MAX_ARGS = 6;
 // strip, a receiver). The Uno has RAM for one.
 const int MAX_PARTS = 1;
 #else
-const int MAX_PINS = 40;
+// GPIO 0 to 48, the ESP32-S3's range.
+const int MAX_PINS = 49;
 const int MAX_WATCHES = 12;
 const int MAX_ARGS = 8;
 const int MAX_PARTS = 8;
@@ -133,13 +137,19 @@ struct BoardProfile {
 };
 
 uint8_t esp32Caps(int pin);
+uint8_t esp32s3Caps(int pin);
 uint8_t esp8266Caps(int pin);
+uint8_t esp01Caps(int pin);
 uint8_t picoWCaps(int pin);
 uint8_t unoCaps(int pin);
 uint8_t hostCaps(int pin);
 
 extern const BoardProfile BOARD_ESP32;
+extern const BoardProfile BOARD_ESP32S3;
 extern const BoardProfile BOARD_ESP8266;
+// An ESP-01: GPIO0 and GPIO2 only, with no SPI bus. GPIO1 and GPIO3 are its
+// serial port, which the setup commands need, so they are never offered.
+extern const BoardProfile BOARD_ESP01;
 extern const BoardProfile BOARD_PICO_W;
 extern const BoardProfile BOARD_UNO;
 extern const BoardProfile BOARD_HOST;
@@ -172,13 +182,18 @@ enum PeriphType : uint8_t {
   PERIPH_WS2812,
   PERIPH_IR_RX,
   PERIPH_RF_RX,
+  // A 16x2 HD44780 LCD behind a PCF8574 or PCF8574A I2C backpack.
+  PERIPH_LCD_I2C,
 };
-const uint8_t PERIPH_LAST = PERIPH_RF_RX;
+const uint8_t PERIPH_LAST = PERIPH_LCD_I2C;
 // Returns PERIPH_NONE for a name this firmware does not know.
 PeriphType periphFromName(const char* name);
 const char* periphName(PeriphType type);
 // Whether this build can drive the type (the Uno has no I2C parts).
 bool periphBuiltIn(PeriphType type);
+// Whether this board can take the type: built in, and its bus is wired out
+// (the ESP-01 has no SPI bus).
+bool periphAvailable(PeriphType type, const BoardProfile& board);
 // A part kept in Periphs::parts rather than in a field of its own.
 bool isPart(PeriphType type);
 // A part on the I2C bus, which several parts share.
@@ -186,12 +201,14 @@ bool onI2c(PeriphType type);
 bool isSensor(PeriphType type);
 
 // One part: its type (PERIPH_NONE for a free slot, so zeroed flash is
-// empty), its own pin (the data pin; none for an I2C part) and one number:
-// an LED strip's length, or an I2C part's address (0 for its default).
+// empty), its own pin (the data pin; none for an I2C part), one number (an
+// LED strip's length, or an I2C part's address, 0 for its default) and a
+// second pin for a part wired to two (a modem's TX and RX), -1 for none.
 struct Part {
   uint8_t type;
   int8_t pin;
   uint16_t arg;
+  int8_t pin2;
 };
 
 // What is attached to which pins. -1 is no pin. The field order is part of
@@ -208,8 +225,12 @@ struct Periphs {
 Periphs noPeriphs();
 // The part of that type in p, or 0.
 const Part* findPart(const Periphs& p, PeriphType type);
+#if OMNI_HAS_I2C
 // The I2C address an I2C part answers at: its own, or its default.
 uint8_t partAddress(const Part& part);
+// Whether an I2C part of that type can be set to answer at address.
+bool i2cAddressValid(PeriphType type, long address);
+#endif
 
 // Why a set of peripherals cannot be on these pins.
 enum PeriphIssue : uint8_t {
@@ -221,12 +242,15 @@ enum PeriphIssue : uint8_t {
   PERIPH_IS_NFC,
   PERIPH_NOT_INPUT,  // a receiver's pin is not an input pin on this board
   PERIPH_IS_PART,  // a pin it takes is held by another part
+  PERIPH_SAME_ADDRESS,  // another I2C part answers at its address
+  PERIPH_NO_BUS,  // it needs a bus this board does not wire out
 };
 // Checks every pin that changed takes (its own and its bus) against the
 // board and against the other peripherals in p. I2C parts share the bus.
 PeriphIssue checkPeriphs(const Periphs& p, const BoardProfile& board, PeriphType changed);
-// Lists the pins type takes in p, its bus included, into pins (room for 6).
+// Lists the pins type takes in p, its bus included, into pins (room for 7).
 int periphPins(const Periphs& p, const BoardProfile& board, PeriphType type, int8_t* pins);
+const int PERIPH_PINS_MAX = 7;
 
 // ---------------------------------------------------------------- hardware
 
@@ -234,7 +258,13 @@ int periphPins(const Periphs& p, const BoardProfile& board, PeriphType type, int
 // digital 0 or 1, analog and PWM in percent 0..100, servo in degrees.
 class Hal {
  public:
-  virtual ~Hal() {}
+ protected:
+  // Not virtual, and so not deletable through a base pointer: a virtual
+  // destructor links operator delete, and with it malloc and free, 600
+  // bytes of the Uno's flash.
+  ~Hal() {}
+
+ public:
   // Returns false, with the pin left in its old mode, when no PWM or servo
   // channel is free. MODE_NONE releases the pin to a plain input. For
   // MODE_OUT, level (0 or 1) is driven from the instant the pin is an output.
@@ -336,13 +366,24 @@ class Hal {
     return 0;
   }
 #endif
+  // A square wave of hz on a pin in PWM mode, until the next call; hz 0
+  // stops it and leaves the pin low. Returns false when the board has no
+  // timer free for it. The core times every note.
+  virtual bool tone(int pin, uint16_t hz) {
+    (void)pin;
+    (void)hz;
+    return false;
+  }
   virtual unsigned long millis() = 0;
 };
 
 // Where the core writes its JSON lines (serial, a UDP reply, stdout).
 class Out {
  public:
-  virtual ~Out() {}
+ protected:
+  ~Out() {}
+
+ public:
   virtual void write(const char* text) = 0;
   // Writes a literal made with OMNI_P.
   void writeP(const char* text);
@@ -424,7 +465,10 @@ void crcA(const uint8_t* data, int len, uint8_t out[2]);
 // received, or -1 for a timeout, a collision or a bad frame.
 class NfcTransceiver {
  public:
-  virtual ~NfcTransceiver() {}
+ protected:
+  ~NfcTransceiver() {}
+
+ public:
   virtual int transceive(const uint8_t* tx, int txLen, uint8_t txLastBits, uint8_t* rx, int rxMax) = 0;
 };
 const int NFC_UID_MAX = 10;
@@ -516,6 +560,47 @@ uint32_t bme280HumidityQ10(const Bme280Calib& calib, int32_t adcH, int32_t tFine
 const char* i2cPartName(uint8_t address);
 #endif
 
+// ---------------------------------------------------------------- LCD
+
+#if OMNI_HAS_I2C
+const int LCD_COLS = 16;
+// One line of text as the LCD shows it: cut or padded with spaces to 16
+// characters. Plain ASCII is kept, the UTF-8 degree sign becomes the LCD's
+// 0xDF, and every other character (a control character, any other UTF-8
+// sequence or a stray byte) becomes '?'.
+void lcdLine(const char* utf8, uint8_t out[LCD_COLS]);
+// The PCF8574 backpack's wiring of the LCD: P0 RS, P1 RW, P2 E, P3 the
+// backlight, P4 to P7 D4 to D7.
+const uint8_t LCD_RS = 0x01;
+const uint8_t LCD_EN = 0x04;
+const uint8_t LCD_LIGHT = 0x08;
+// The HD44780 needs 40 ms after power before its set up starts, and one
+// that stops answering is set up again after LCD_RETRY_MS.
+const unsigned long LCD_POWER_MS = 50;
+const unsigned long LCD_RETRY_MS = 2000;
+#endif
+
+// ---------------------------------------------------------------- tones
+
+// pin.tone and pin.melody: hz 31 to 20000, 0 for a rest. A tone lasts up
+// to 60 s, a melody note up to 10 s. The Uno plays single tones only.
+const uint16_t TONE_MIN_HZ = 31;
+const uint16_t TONE_MAX_HZ = 20000;
+const long TONE_MAX_MS = 60000;
+const long NOTE_MAX_MS = 10000;
+#if OMNI_SMALL_BOARD
+const int MELODY_MAX = 1;
+#else
+const int MELODY_MAX = 64;
+#endif
+struct Note {
+  uint16_t hz;  // 0 for a rest
+  uint16_t ms;
+};
+// Reads "hz:ms,hz:ms,..." (len characters) into notes. Returns how many, or
+// -1 for anything else or more than max.
+int parseNotes(const char* text, int len, Note* notes, int max);
+
 // ---------------------------------------------------------------- updates
 
 #if OMNI_HAS_UPDATE
@@ -552,7 +637,10 @@ class Out;
 // not know. Returns false to leave the command to the core.
 class Extension {
  public:
-  virtual ~Extension() {}
+ protected:
+  ~Extension() {}
+
+ public:
   virtual bool handle(const char* cmd, const Args& args, long id, Out& out) = 0;
 #if OMNI_HAS_WIFI
   // Adds fields to describe and hello, after the core's own.
@@ -659,6 +747,33 @@ class Core {
     unsigned long shown;
   } leds_;
 #endif
+#if OMNI_HAS_I2C
+  // The LCD: commands change the text kept here, and pollLcd sets the LCD up
+  // one step at a time, then writes each line that changed.
+  bool lcdCommand(const char* cmd, const Args& m, long id, Out& out);
+  void pollLcd(unsigned long now);
+  bool lcdByte(uint8_t address, uint8_t value, bool data);
+  bool lcdNibble(uint8_t address, uint8_t nibble);
+  struct Lcd {
+    uint8_t text[2][LCD_COLS];
+    uint8_t step;  // the setup step next, LCD_READY once it is set up
+    uint8_t dirty;  // bit 0 line 1, bit 1 line 2, bit 2 the backlight
+    bool light;
+    unsigned long due;
+  } lcd_;
+#endif
+  // The tone or melody playing, on tonePin_ (-1 for none).
+  bool toneCommand(const char* cmd, const Args& m, long id, int pin, Out& out);
+  bool playNote(unsigned long now);
+  void stopTone();
+  void pollTone(unsigned long now);
+  int8_t tonePin_ = -1;
+  unsigned long noteEnd_ = 0;
+#if !OMNI_SMALL_BOARD
+  uint8_t noteAt_ = 0;
+  uint8_t noteCount_ = 0;
+  Note notes_[MELODY_MAX];
+#endif
 #if OMNI_HAS_RX
   void pollRx(Out& out, unsigned long now);
   uint32_t irLast_ = 0;
@@ -715,8 +830,8 @@ struct Settings {
 #endif
   char node[24];
   // Version 2 stored only irPin, version 3 added rfPin, version 4 the NFC
-  // reader, version 5 the parts and everything below. Older ones are read
-  // with the later fields set to none.
+  // reader, version 5 the parts and everything below, version 6 a second
+  // pin per part. Older ones are read with the later fields set to none.
   Periphs periph;
 #if OMNI_HAS_UPDATE
   // The board's key, set over USB, which an update must be signed with.
@@ -734,6 +849,54 @@ struct Settings {
 #endif
 };
 
+// The stored layout's version: "OMN6", and the older ones a board may hold.
+const uint32_t SETTINGS_MAGIC = 0x4F4D4E36;
+const uint32_t SETTINGS_MAGIC_V5 = 0x4F4D4E35;
+const uint32_t SETTINGS_MAGIC_V4 = 0x4F4D4E34;
+const uint32_t SETTINGS_MAGIC_V3 = 0x4F4D4E33;
+const uint32_t SETTINGS_MAGIC_V2 = 0x4F4D4E32;
+
+// The version 5 layout, which had no second pin per part. Versions 2 to 4
+// are its first fields, so they are read through it too.
+struct PartV5 {
+  uint8_t type;
+  int8_t pin;
+  uint16_t arg;
+};
+struct PeriphsV5 {
+  int8_t irPin;
+  int8_t rfPin;
+  uint8_t nfc;
+  int8_t nfcSs;
+  int8_t nfcRst;
+  PartV5 parts[MAX_PARTS];
+};
+struct SettingsV5 {
+  uint32_t magic;
+#if OMNI_HAS_WIFI
+  char ssid[33];
+  char password[65];
+#endif
+  char node[24];
+  PeriphsV5 periph;
+#if OMNI_HAS_UPDATE
+  uint8_t key[32];
+  uint8_t hasKey;
+  uint32_t imageSize;
+  uint64_t counter;
+#endif
+#if OMNI_HAS_SLEEP
+  SleepSettings sleep;
+#endif
+};
+
+// settings holds the bytes read from flash, in whatever layout they were
+// written. Rewrites them in the current one: a version 5 board keeps every
+// field and its parts get no second pin; versions 2 to 4 keep what they had;
+// anything else starts empty. Returns true when the layout changed, so the
+// board writes it back. sanitizeSettings checks the values after.
+bool upgradeSettings(Settings& settings);
+
 // A node name is a lower case letter, then up to 22 lower case letters,
 // digits, _ or -, so it never needs escaping in JSON.
 bool validNodeName(const char* name);
@@ -746,7 +909,10 @@ void sanitizeSettings(Settings& settings, const BoardProfile& board);
 // What the setup commands need from the board.
 class SetupHal {
  public:
-  virtual ~SetupHal() {}
+ protected:
+  ~SetupHal() {}
+
+ public:
   virtual void saveSettings() = 0;
 #if OMNI_HAS_WIFI
   virtual void startWifi() = 0;

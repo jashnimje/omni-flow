@@ -35,6 +35,15 @@ bool named(const char* cmd, const char* literal) {
 #endif
 }
 
+// Whether text starts with a literal made with OMNI_P.
+static bool prefixed(const char* text, const char* literal) {
+#ifdef __AVR__
+  return strncmp_P(text, literal, strlen_P(literal)) == 0;
+#else
+  return strncmp(text, literal, strlen(literal)) == 0;
+#endif
+}
+
 // ---------------------------------------------------------------- profiles
 
 static const uint8_t DIGITAL = CAP_IN | CAP_PULLUP | CAP_OUT;
@@ -48,15 +57,37 @@ uint8_t esp32Caps(int pin) {
   uint8_t caps = DIGITAL | CAP_PWM | CAP_SERVO;
   // Only ADC1 (32 to 39) reads while Wi-Fi is on; ADC2 pins are left digital.
   if (pin == 32 || pin == 33) caps |= CAP_ADC;
+  if (pin == 0 || pin == 2 || pin == 5 || pin == 12 || pin == 15) caps |= CAP_STRAP;
+  return caps;
+}
+
+// An ESP32-S3 module with 16 MB of quad flash and 8 MB of octal PSRAM
+// (N16R8). GPIO 22 to 25 do not exist.
+uint8_t esp32s3Caps(int pin) {
+  if (pin < 0 || pin > 48 || (pin >= 22 && pin <= 25)) return 0;
+  if (pin == 19 || pin == 20) return 0;  // the native USB port
+  if (pin >= 26 && pin <= 32) return 0;  // the SPI flash
+  if (pin >= 33 && pin <= 37) return 0;  // the octal PSRAM
+  if (pin == 43 || pin == 44) return 0;  // UART0, the second USB port's bridge
+  if (pin == 45) return 0;  // strapping: high at boot picks 1.8 V flash
+  uint8_t caps = DIGITAL | CAP_PWM | CAP_SERVO;
+  // ADC1 is 1 to 10; ADC2 (11 to 20) does not read while Wi-Fi is on.
+  if (pin >= 1 && pin <= 10) caps |= CAP_ADC;
+  if (pin == 0 || pin == 3 || pin == 46) caps |= CAP_STRAP;
   return caps;
 }
 
 uint8_t esp8266Caps(int pin) {
   if (pin == 17) return CAP_ADC;  // A0 is analog only
-  if (pin == 0 || pin == 2 || pin == 4 || pin == 5 || (pin >= 12 && pin <= 15)) return DIGITAL | CAP_PWM | CAP_SERVO;
+  if (pin == 0 || pin == 2 || pin == 15) return DIGITAL | CAP_PWM | CAP_SERVO | CAP_STRAP;
+  if (pin == 4 || pin == 5 || (pin >= 12 && pin <= 14)) return DIGITAL | CAP_PWM | CAP_SERVO;
   if (pin == 16) return CAP_IN | CAP_OUT;  // a pull-down, not a pull-up
   return 0;  // 1 and 3 are serial, 6 to 11 are flash
 }
+
+// Both of the ESP-01's GPIOs must be high at boot, or it starts in its
+// flash loader (GPIO0) or not at all (GPIO2).
+uint8_t esp01Caps(int pin) { return (pin == 0 || pin == 2) ? DIGITAL | CAP_PWM | CAP_SERVO | CAP_STRAP : 0; }
 
 uint8_t picoWCaps(int pin) {
   if (pin >= 0 && pin <= 22) return DIGITAL | CAP_PWM | CAP_SERVO;
@@ -84,7 +115,12 @@ uint8_t hostCaps(int pin) {
 // The bus pins are each core's SPI and Wire defaults (pins_arduino.h), which
 // omniflow_node.ino checks at compile time.
 const BoardProfile BOARD_ESP32 = {"esp32", esp32Caps, {18, 19, 23, -1}, {21, 22}};
+// The S3's SPI master needs no SS output; 10 is only the default chip select.
+const BoardProfile BOARD_ESP32S3 = {"esp32s3", esp32s3Caps, {12, 13, 11, -1}, {8, 9}};
 const BoardProfile BOARD_ESP8266 = {"esp8266", esp8266Caps, {14, 12, 13, -1}, {4, 5}};
+// The ESP-01 has no SPI pins, and its I2C goes on its only two GPIOs, which
+// a part's pull-ups keep high at boot as they must be.
+const BoardProfile BOARD_ESP01 = {"esp01", esp01Caps, {-1, -1, -1, -1}, {0, 2}};
 const BoardProfile BOARD_PICO_W = {"pico_w", picoWCaps, {18, 16, 19, -1}, {4, 5}};
 // An AVR SPI master drops out of master mode when its SS pin (10) is an
 // input pulled low, so 10 stays an output while the RC522 is on.
@@ -178,11 +214,12 @@ static const char NAME_BH1750[] OMNI_FLASH = "bh1750";
 static const char NAME_WS2812[] OMNI_FLASH = "ws2812";
 static const char NAME_IR_RX[] OMNI_FLASH = "ir_rx";
 static const char NAME_RF_RX[] OMNI_FLASH = "rf_rx";
+static const char NAME_LCD[] OMNI_FLASH = "lcd_i2c";
 
 // By type, in flash; a switch here would become a table in the Uno's RAM.
 static const char* const PERIPH_NAMES[] OMNI_FLASH = {
-    0,           NAME_IR,     NAME_RF,     NAME_RC522,  NAME_PN532,  NAME_DHT22, NAME_DS18B20,
-    NAME_BME280, NAME_SHT3X,  NAME_AHT20,  NAME_BH1750, NAME_WS2812, NAME_IR_RX, NAME_RF_RX,
+    0,           NAME_IR,    NAME_RF,     NAME_RC522,  NAME_PN532, NAME_DHT22, NAME_DS18B20, NAME_BME280,
+    NAME_SHT3X,  NAME_AHT20, NAME_BH1750, NAME_WS2812, NAME_IR_RX, NAME_RF_RX, NAME_LCD,
 };
 
 // A literal for Out::writeP.
@@ -206,7 +243,7 @@ bool isPart(PeriphType type) { return type >= PERIPH_DHT22 && type <= PERIPH_LAS
 
 bool onI2c(PeriphType type) {
   return type == PERIPH_NFC_PN532 || type == PERIPH_BME280 || type == PERIPH_SHT3X || type == PERIPH_AHT20 ||
-         type == PERIPH_BH1750;
+         type == PERIPH_BH1750 || type == PERIPH_LCD_I2C;
 }
 
 bool isSensor(PeriphType type) { return type >= PERIPH_DHT22 && type <= PERIPH_BH1750; }
@@ -218,6 +255,18 @@ bool periphBuiltIn(PeriphType type) {
   if (type == PERIPH_WS2812) return OMNI_HAS_LEDS;
   if (type == PERIPH_IR_RX || type == PERIPH_RF_RX) return OMNI_HAS_RX;
   return true;
+}
+
+bool periphAvailable(PeriphType type, const BoardProfile& board) {
+#if OMNI_SMALL_BOARD
+  // The Uno wires out its SPI bus, and takes no I2C part.
+  (void)board;
+  return periphBuiltIn(type);
+#else
+  if (!periphBuiltIn(type)) return false;
+  if (type == PERIPH_NFC_RC522) return board.spi[0] >= 0;
+  return !onI2c(type) || board.i2c[0] >= 0;
+#endif
 }
 
 Periphs noPeriphs() {
@@ -235,20 +284,41 @@ const Part* findPart(const Periphs& p, PeriphType type) {
   return 0;
 }
 
-// Each I2C part's default address, then the other one its address pin picks.
-static void i2cAddresses(PeriphType type, uint8_t* first, uint8_t* second) {
-  *first = *second = 0;
-  if (type == PERIPH_BME280) *first = 0x76, *second = 0x77;
-  if (type == PERIPH_SHT3X) *first = 0x44, *second = 0x45;
-  if (type == PERIPH_AHT20) *first = 0x38;
-  if (type == PERIPH_BH1750) *first = 0x23, *second = 0x5C;
+#if OMNI_HAS_I2C
+// Each I2C part's default address. (If chains, not a switch: on AVR a
+// switch's lookup table is kept in RAM.)
+static uint8_t defaultAddress(PeriphType type) {
+  if (type == PERIPH_BME280) return 0x76;
+  if (type == PERIPH_SHT3X) return 0x44;
+  if (type == PERIPH_AHT20) return 0x38;
+  if (type == PERIPH_BH1750) return 0x23;
+  if (type == PERIPH_NFC_PN532) return 0x24;
+  if (type == PERIPH_LCD_I2C) return 0x27;
+  return 0;
+}
+
+// The default, or the other address the part's address pin picks. An LCD
+// backpack's three address jumpers pick 0x20 to 0x27 on a PCF8574 and 0x38
+// to 0x3F on a PCF8574A.
+bool i2cAddressValid(PeriphType type, long a) {
+  if (a == defaultAddress(type)) return a != 0;
+  if (type == PERIPH_BME280) return a == 0x77;
+  if (type == PERIPH_SHT3X) return a == 0x45;
+  if (type == PERIPH_BH1750) return a == 0x5C;
+  if (type == PERIPH_LCD_I2C) return (a >= 0x20 && a <= 0x27) || (a >= 0x38 && a <= 0x3F);
+  return false;
 }
 
 uint8_t partAddress(const Part& part) {
-  uint8_t first, second;
-  i2cAddresses((PeriphType)part.type, &first, &second);
-  return part.arg ? (uint8_t)part.arg : first;
+  return part.arg ? (uint8_t)part.arg : defaultAddress((PeriphType)part.type);
 }
+
+// The address the I2C peripheral of that type in p answers at.
+static uint8_t addressIn(const Periphs& p, PeriphType type) {
+  const Part* part = findPart(p, type);
+  return part ? partAddress(*part) : defaultAddress(type);
+}
+#endif
 
 // What each part's own pin must be able to do: drive (a transmitter, an LED
 // strip), drive and read (DHT22 and 1-Wire data), or read (a receiver).
@@ -274,6 +344,7 @@ static int pinsOf(const Periphs& p, const BoardProfile& board, PeriphType type, 
   }
   const Part* part = isPart(type) ? findPart(p, type) : 0;
   if (part && !onI2c(type)) pins[n++] = part->pin;
+  if (part && part->pin2 >= 0) pins[n++] = part->pin2;
   *own = n;
   if (type == PERIPH_NFC_RC522 && p.nfc == PERIPH_NFC_RC522) {
     for (int i = 0; i < 3; i++) pins[n++] = board.spi[i];
@@ -305,7 +376,10 @@ static int typesIn(const Periphs& p, PeriphType* out) {
 }
 
 PeriphIssue checkPeriphs(const Periphs& p, const BoardProfile& board, PeriphType changed) {
-  int8_t mine[6];
+#if !OMNI_SMALL_BOARD
+  if (!periphAvailable(changed, board) && periphBuiltIn(changed)) return PERIPH_NO_BUS;
+#endif
+  int8_t mine[PERIPH_PINS_MAX];
   int own;
   int n = pinsOf(p, board, changed, mine, &own);
   uint8_t needs = ownPinNeeds(changed);
@@ -321,11 +395,15 @@ PeriphIssue checkPeriphs(const Periphs& p, const BoardProfile& board, PeriphType
   int count = typesIn(p, others);
   for (int t = 0; t < count; t++) {
     if (others[t] == changed) continue;
-    int8_t theirs[6];
+    int8_t theirs[PERIPH_PINS_MAX];
     int theirOwn;
     int m = pinsOf(p, board, others[t], theirs, &theirOwn);
-    // Parts on the I2C bus share its two pins.
+    // Parts on the I2C bus share its two pins, but each needs an address
+    // of its own.
     bool shareBus = onI2c(changed) && onI2c(others[t]);
+#if OMNI_HAS_I2C
+    if (shareBus && addressIn(p, changed) == addressIn(p, others[t])) return PERIPH_SAME_ADDRESS;
+#endif
     for (int i = 0; i < (shareBus ? own : n); i++) {
       for (int j = 0; j < (shareBus ? theirOwn : m); j++) {
         if (mine[i] != theirs[j]) continue;
@@ -505,6 +583,19 @@ static char unescape(char c) {
 }
 
 // OMNI_P cannot be used outside a function, so these are flash arrays.
+// Literals used in more than one place, stored once.
+static const char S_END[] OMNI_FLASH = "}\n";
+static const char S_ACK[] OMNI_FLASH = "ack";
+static const char S_ERROR[] OMNI_FLASH = "error";
+static const char S_NO_PIN[] OMNI_FLASH = "pin not available on this board";
+static const char S_UNKNOWN[] OMNI_FLASH = "unknown command";
+static const char S_PIN_MODE[] OMNI_FLASH = "pin.mode";
+static const char S_PIN_WRITE[] OMNI_FLASH = "pin.write";
+static const char S_PWM_WRITE[] OMNI_FLASH = "pwm.write";
+static const char S_PIN_WATCH[] OMNI_FLASH = "pin.watch";
+static const char S_PIN_TONE[] OMNI_FLASH = "pin.tone";
+static const char S_IR_SEND[] OMNI_FLASH = "ir.send";
+static const char S_PWM_FIRST[] OMNI_FLASH = "set pin.mode pwm first";
 static const char NOT_JSON[] OMNI_FLASH = "not a JSON command";
 static const char TOO_LONG[] OMNI_FLASH = "value too long";
 
@@ -544,9 +635,11 @@ static long scanId(const char* line) {
 
 // Reads a string, number, boolean or null into f. On failure returns 0 and
 // sets *error.
-// The keys whose value may be longer than a field: a raw IR code and an
-// update chunk.
-static bool longKey(const char* key) { return strcmp(key, "raw") == 0 || strcmp(key, "data") == 0; }
+// The keys whose value may be longer than a field: a raw IR code, an
+// update chunk and a melody.
+static bool longKey(const char* key) {
+  return strcmp(key, "raw") == 0 || strcmp(key, "data") == 0 || strcmp(key, "notes") == 0;
+}
 
 static const char* readScalar(const char* p, Args& msg, Args::Field& f, const char** error) {
   *error = NOT_JSON;
@@ -653,23 +746,16 @@ const char* parseArgs(const char* line, Args& msg) {
 
 // ---------------------------------------------------------------- core
 
-static const char* modeName(Mode m) {
-  switch (m) {
-    case MODE_IN: return "in";
-    case MODE_IN_PULLUP: return "in_pullup";
-    case MODE_OUT: return "out";
-    case MODE_PWM: return "pwm";
-    case MODE_SERVO: return "servo";
-    case MODE_ADC: return "adc";
-    default: return "none";
-  }
-}
+// By Mode, in flash, so the Uno keeps them out of its RAM.
+static const char MODE_NAMES[][10] OMNI_FLASH = {"none", "in", "in_pullup", "out", "pwm", "servo", "adc"};
+
+// A literal for Out::writeP.
+static const char* modeName(Mode m) { return MODE_NAMES[m <= MODE_ADC ? m : MODE_NONE]; }
 
 static bool modeFromName(const char* name, Mode* out) {
-  static const Mode all[] = {MODE_NONE, MODE_IN, MODE_IN_PULLUP, MODE_OUT, MODE_PWM, MODE_SERVO, MODE_ADC};
-  for (unsigned i = 0; i < sizeof(all) / sizeof(all[0]); i++) {
-    if (strcmp(name, modeName(all[i])) == 0) {
-      *out = all[i];
+  for (uint8_t m = MODE_NONE; m <= MODE_ADC; m++) {
+    if (named(name, MODE_NAMES[m])) {
+      *out = (Mode)m;
       return true;
     }
   }
@@ -693,6 +779,9 @@ static uint8_t capFor(Mode m) {
 Core::Core(const char* node, const char* firmware, const BoardProfile& board, Hal& hal)
     : node_(node), firmware_(firmware), board_(board), hal_(hal), periph_(noPeriphs()) {
   memset(sensors_, 0, sizeof(sensors_));
+#if OMNI_HAS_I2C
+  memset(&lcd_, 0, sizeof(lcd_));
+#endif
 #if OMNI_HAS_LEDS
   leds_ = {1, 255, 255, 255, 100, 0, 50, false, 0};
 #endif
@@ -740,26 +829,30 @@ static void writeId(Out& out, long id) {
 }
 
 void Core::error(Out& out, long id, const char* message) {
-  writeHead(out, node_, OMNI_P("error"));
+  writeHead(out, node_, S_ERROR);
   out.writeP(OMNI_P(",\"message\":\""));
   out.writeP(message);
   out.writeP(OMNI_P("\""));
   writeId(out, id);
-  out.writeP(OMNI_P("}\n"));
+  out.writeP(S_END);
   out.end();
 }
 
 void Core::ack(Out& out, long id, const char* cmd, int pin, bool hasValue, int value) {
-  writeHead(out, node_, OMNI_P("ack"));
+  writeHead(out, node_, S_ACK);
   out.writeP(OMNI_P(",\"cmd\":\""));
   out.writeP(cmd);
   out.writeP(OMNI_P("\""));
   if (pin >= 0) writeNumber(out, "pin", pin);
   if (hasValue) writeNumber(out, "value", value);
   writeId(out, id);
-  out.writeP(OMNI_P("}\n"));
+  out.writeP(S_END);
   out.end();
 }
+
+// The capabilities in the order describe lists them, in flash.
+static const uint8_t CAP_BITS[] OMNI_FLASH = {CAP_IN, CAP_PULLUP, CAP_OUT, CAP_PWM, CAP_SERVO, CAP_ADC, CAP_STRAP};
+static const char CAP_NAMES[][7] OMNI_FLASH = {"in", "pullup", "out", "pwm", "servo", "adc", "strap"};
 
 void Core::describe(Out& out, long id) {
   writeHead(out, node_, OMNI_P("describe"));
@@ -783,15 +876,15 @@ void Core::describe(Out& out, long id) {
     out.write(buf);
     first = false;
     bool firstCap = true;
-    static const struct {
-      uint8_t cap;
-      const char* name;
-    } names[] = {{CAP_IN, "in"},       {CAP_PULLUP, "pullup"}, {CAP_OUT, "out"},
-                 {CAP_PWM, "pwm"},     {CAP_SERVO, "servo"},   {CAP_ADC, "adc"}};
-    for (unsigned i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
-      if (!(caps & names[i].cap)) continue;
-      out.write(firstCap ? "\"" : ",\"");
-      out.write(names[i].name);
+    for (unsigned i = 0; i < sizeof(CAP_BITS); i++) {
+#ifdef __AVR__
+      uint8_t bit = pgm_read_byte(&CAP_BITS[i]);
+#else
+      uint8_t bit = CAP_BITS[i];
+#endif
+      if (!(caps & bit)) continue;
+      out.writeP(firstCap ? OMNI_P("\"") : OMNI_P(",\""));
+      out.writeP(CAP_NAMES[i]);
       out.writeP(OMNI_P("\""));
       firstCap = false;
     }
@@ -805,7 +898,7 @@ void Core::describe(Out& out, long id) {
     char buf[32];
     snprintf(buf, sizeof(buf), "%s{\"pin\":%d,\"mode\":\"", first ? "" : ",", pin);
     out.write(buf);
-    out.write(modeName(modes_[pin]));
+    out.writeP(modeName(modes_[pin]));
     out.writeP(OMNI_P("\"}"));
     first = false;
   }
@@ -814,7 +907,7 @@ void Core::describe(Out& out, long id) {
   if (extension_) extension_->describeExtra(out);
 #endif
   writeId(out, id);
-  out.writeP(OMNI_P("}\n"));
+  out.writeP(S_END);
   out.end();
 }
 
@@ -823,9 +916,11 @@ void Core::describe(Out& out, long id) {
 // The name of the i-th pin pinsOf lists, own pins first: a literal for writeP.
 static const char* pinKey(PeriphType type, int i, int own) {
   if (type == PERIPH_IR || type == PERIPH_RF) return OMNI_P("tx");
-  if (type == PERIPH_IR_RX || type == PERIPH_RF_RX) return OMNI_P("rx");
-  if (isPart(type) && !onI2c(type)) return OMNI_P("data");
-  if (onI2c(type)) return i ? OMNI_P("scl") : OMNI_P("sda");
+  if (isPart(type) && i < own) {
+    if (i || onI2c(type)) return OMNI_P("pin2");
+    return (type == PERIPH_IR_RX || type == PERIPH_RF_RX) ? OMNI_P("rx") : OMNI_P("data");
+  }
+  if (onI2c(type)) return i - own ? OMNI_P("scl") : OMNI_P("sda");
   if (i < own) return i ? OMNI_P("rst") : OMNI_P("ss");
   switch (i - own) {
     case 0: return OMNI_P("sck");
@@ -840,7 +935,7 @@ void Core::describePeriphs(Out& out) {
   PeriphType types[3 + MAX_PARTS];
   int count = typesIn(periph_, types);
   for (int t = 0; t < count; t++) {
-    int8_t pins[6];
+    int8_t pins[PERIPH_PINS_MAX];
     int own;
     int n = pinsOf(periph_, board_, types[t], pins, &own);
     out.writeP(t ? OMNI_P(",{\"type\":\"") : OMNI_P("{\"type\":\""));
@@ -856,13 +951,15 @@ void Core::describePeriphs(Out& out) {
     out.writeP(OMNI_P("}"));
     const Part* part = findPart(periph_, types[t]);
     if (part && part->type == PERIPH_WS2812) writeNumber(out, "count", part->arg);
+#if OMNI_HAS_I2C
     if (part && onI2c(types[t])) writeNumber(out, "address", partAddress(*part));
+#endif
     out.writeP(OMNI_P("}"));
   }
   out.writeP(OMNI_P("],\"periphTypes\":["));
   bool first = true;
   for (uint8_t t = PERIPH_IR; t <= PERIPH_LAST; t++) {
-    if (!periphBuiltIn((PeriphType)t)) continue;
+    if (!periphAvailable((PeriphType)t, board_)) continue;
     out.writeP(first ? OMNI_P("\"") : OMNI_P(",\""));
     out.writeP(periphName((PeriphType)t));
     out.writeP(OMNI_P("\""));
@@ -876,7 +973,7 @@ uint8_t Core::capsOf(int pin) const {
   PeriphType types[3 + MAX_PARTS];
   int count = typesIn(periph_, types);
   for (int t = 0; t < count; t++) {
-    int8_t pins[6];
+    int8_t pins[PERIPH_PINS_MAX];
     int n = periphPins(periph_, board_, types[t], pins);
     for (int i = 0; i < n; i++) {
       if (pins[i] == pin) return 0;
@@ -892,13 +989,21 @@ void Core::setPeriphs(const Periphs& p) {
   for (int i = 0; i < MAX_PARTS; i++) {
     const Part& next = p.parts[i];
     const Part& was = periph_.parts[i];
-    if (next.type == was.type && next.pin == was.pin && next.arg == was.arg) continue;
+    if (next.type == was.type && next.pin == was.pin && next.arg == was.arg && next.pin2 == was.pin2) continue;
     Sensor& s = sensors_[i];
     memset(&s, 0, sizeof(s));
     s.everyS = SENSOR_EVERY_S;
     s.due = now + SENSOR_FIRST_MS;
 #if OMNI_HAS_I2C
     if (next.type == PERIPH_BME280) bmeCalibrated_ = false;
+    // A new or moved LCD is set up from the start, blank and lit.
+    if (next.type == PERIPH_LCD_I2C) {
+      memset(lcd_.text, ' ', sizeof(lcd_.text));
+      lcd_.step = 0;
+      lcd_.dirty = 7;
+      lcd_.light = true;
+      lcd_.due = now + LCD_POWER_MS;
+    }
 #endif
   }
   periph_ = p;
@@ -914,14 +1019,14 @@ void Core::setPeriphs(const Periphs& p) {
 }
 
 void Core::periphAck(Out& out, long id, const char* cmd, PeriphType type) {
-  writeHead(out, node_, OMNI_P("ack"));
+  writeHead(out, node_, S_ACK);
   out.writeP(OMNI_P(",\"cmd\":\""));
   out.writeP(cmd);
   out.writeP(OMNI_P("\",\"type\":\""));
   out.writeP(periphName(type));
   out.writeP(OMNI_P("\""));
   writeId(out, id);
-  out.writeP(OMNI_P("}\n"));
+  out.writeP(S_END);
   out.end();
 }
 
@@ -967,7 +1072,7 @@ void Core::hello(Out& out, int udpPort) {
 #if OMNI_HAS_WIFI
   if (extension_) extension_->helloExtra(out);
 #endif
-  out.writeP(OMNI_P("}\n"));
+  out.writeP(S_END);
   out.end();
 }
 
@@ -1006,8 +1111,9 @@ void Core::setPinMode(Out& out, long id, int pin, Mode mode, int level) {
       hal_.writeDigital(pin, level);
       written_[pin] = level;
     }
-    return ack(out, id, OMNI_P("pin.mode"), pin, level >= 0, written_[pin]);
+    return ack(out, id, S_PIN_MODE, pin, level >= 0, written_[pin]);
   }
+  if (pin == tonePin_) stopTone();
   if (!hal_.setMode(pin, mode, level > 0 ? 1 : 0)) {
     // The hardware is back in the old mode, so put its output level back too.
     if (modes_[pin] == MODE_OUT) hal_.writeDigital(pin, written_[pin]);
@@ -1028,7 +1134,7 @@ void Core::setPinMode(Out& out, long id, int pin, Mode mode, int level) {
     written_[pin] = 90;
     hal_.writeServo(pin, 90);
   }
-  ack(out, id, OMNI_P("pin.mode"), pin, level >= 0, written_[pin]);
+  ack(out, id, S_PIN_MODE, pin, level >= 0, written_[pin]);
 }
 
 void Core::sendRf(Out& out, long id, const Args& m) {
@@ -1070,7 +1176,7 @@ void Core::sendIr(Out& out, long id, const Args& m) {
     } else {
       return error(out, id, OMNI_P("needs address and command, or hex"));
     }
-    return ack(out, id, OMNI_P("ir.send"), -1, false, 0);
+    return ack(out, id, S_IR_SEND, -1, false, 0);
   }
 #if OMNI_HAS_RX
   uint16_t us[IR_RAW_MAX];
@@ -1136,7 +1242,7 @@ void Core::sendIr(Out& out, long id, const Args& m) {
     return error(out, id, OMNI_P("protocol is NEC, SONY, RC5 or raw"));
   }
   hal_.sendIrRaw(us, n, khz);
-  ack(out, id, OMNI_P("ir.send"), -1, false, 0);
+  ack(out, id, S_IR_SEND, -1, false, 0);
 #else
   error(out, id, OMNI_P("this board's firmware sends NEC only"));
 #endif
@@ -1165,7 +1271,7 @@ bool Core::handleLine(const char* line, Out& out) {
     return true;
   }
 
-  if (named(cmd, OMNI_P("ir.send")) || named(cmd, OMNI_P("ir_send"))) {
+  if (named(cmd, S_IR_SEND) || named(cmd, OMNI_P("ir_send"))) {
     sendIr(out, id, m);
     return false;
   }
@@ -1178,6 +1284,9 @@ bool Core::handleLine(const char* line, Out& out) {
   if (sensorCommand(cmd, m, id, out)) return false;
 #if OMNI_HAS_LEDS
   if (ledCommand(cmd, m, id, out)) return false;
+#endif
+#if OMNI_HAS_I2C
+  if (lcdCommand(cmd, m, id, out)) return false;
 #endif
 #if OMNI_HAS_I2C
   if (named(cmd, OMNI_P("i2c.scan"))) {
@@ -1193,9 +1302,9 @@ bool Core::handleLine(const char* line, Out& out) {
   uint8_t caps = hasPin ? capsOf(pin) : 0;
   if (hasPin && !caps) hasPin = false;
 
-  if (named(cmd, OMNI_P("pin.mode"))) {
+  if (named(cmd, S_PIN_MODE)) {
     if (!hasPin) {
-      error(out, id, OMNI_P("pin not available on this board"));
+      error(out, id, S_NO_PIN);
       return false;
     }
     Mode mode;
@@ -1230,6 +1339,7 @@ bool Core::handleLine(const char* line, Out& out) {
     if (modes_[pin] != MODE_OUT) {
       long value = 0;
       m.num("value", &value);
+      if (pin == tonePin_) stopTone();
       Watch* w = findWatch(pin);
       if (w) w->pin = -1;
       modes_[pin] = MODE_OUT;
@@ -1238,13 +1348,13 @@ bool Core::handleLine(const char* line, Out& out) {
     cmd = "pin.write";
   }
 
-  if (named(cmd, OMNI_P("pin.write")) || named(cmd, OMNI_P("pwm.write")) || named(cmd, OMNI_P("servo.write"))) {
+  if (named(cmd, S_PIN_WRITE) || named(cmd, S_PWM_WRITE) || named(cmd, OMNI_P("servo.write"))) {
     long value;
     if (!hasPin) {
-      error(out, id, OMNI_P("pin not available on this board"));
+      error(out, id, S_NO_PIN);
     } else if (!m.num("value", &value)) {
       error(out, id, OMNI_P("needs value"));
-    } else if (named(cmd, OMNI_P("pin.write"))) {
+    } else if (named(cmd, S_PIN_WRITE)) {
       if (modes_[pin] != MODE_OUT) {
         error(out, id, OMNI_P("set pin.mode out first"));
       } else {
@@ -1252,17 +1362,18 @@ bool Core::handleLine(const char* line, Out& out) {
         hal_.writeDigital(pin, v);
         written_[pin] = v;
         markWritten(pin, true);
-        ack(out, id, OMNI_P("pin.write"), pin, true, v);
+        ack(out, id, S_PIN_WRITE, pin, true, v);
       }
-    } else if (named(cmd, OMNI_P("pwm.write"))) {
+    } else if (named(cmd, S_PWM_WRITE)) {
       if (modes_[pin] != MODE_PWM) {
-        error(out, id, OMNI_P("set pin.mode pwm first"));
+        error(out, id, S_PWM_FIRST);
       } else if (value < 0 || value > 100) {
         error(out, id, OMNI_P("pwm value is 0 to 100"));
       } else {
+        if (pin == tonePin_) stopTone();
         hal_.writePwmPercent(pin, (int)value);
         written_[pin] = (int)value;
-        ack(out, id, OMNI_P("pwm.write"), pin, true, (int)value);
+        ack(out, id, S_PWM_WRITE, pin, true, (int)value);
       }
     } else if (modes_[pin] != MODE_SERVO) {
       error(out, id, OMNI_P("set pin.mode servo first"));
@@ -1276,9 +1387,11 @@ bool Core::handleLine(const char* line, Out& out) {
     return false;
   }
 
+  if (toneCommand(cmd, m, id, hasPin ? pin : -1, out)) return false;
+
   if (named(cmd, OMNI_P("pin.read"))) {
     if (!hasPin) {
-      error(out, id, OMNI_P("pin not available on this board"));
+      error(out, id, S_NO_PIN);
     } else if (modes_[pin] == MODE_NONE) {
       error(out, id, OMNI_P("set pin.mode first"));
     } else {
@@ -1287,9 +1400,9 @@ bool Core::handleLine(const char* line, Out& out) {
     return false;
   }
 
-  if (named(cmd, OMNI_P("pin.watch"))) {
+  if (named(cmd, S_PIN_WATCH)) {
     if (!hasPin) {
-      error(out, id, OMNI_P("pin not available on this board"));
+      error(out, id, S_NO_PIN);
       return false;
     }
     Watch* w = findWatch(pin);
@@ -1297,7 +1410,7 @@ bool Core::handleLine(const char* line, Out& out) {
     // Turning a watch off works in any mode, so a stale watch can always go.
     if (m.num("off", &off) && off) {
       if (w) w->pin = -1;
-      ack(out, id, OMNI_P("pin.watch"), pin, false, 0);
+      ack(out, id, S_PIN_WATCH, pin, false, 0);
       return false;
     }
     if (!isInput(modes_[pin])) {
@@ -1320,11 +1433,11 @@ bool Core::handleLine(const char* line, Out& out) {
     w->delta = (uint8_t)(delta > 100 ? 100 : delta);
     w->last = readValue(pin);
     w->checked = hal_.millis();
-    ack(out, id, OMNI_P("pin.watch"), pin, true, w->last);
+    ack(out, id, S_PIN_WATCH, pin, true, w->last);
     return false;
   }
 
-  if (!extension_ || !extension_->handle(cmd, m, id, out)) error(out, id, OMNI_P("unknown command"));
+  if (!extension_ || !extension_->handle(cmd, m, id, out)) error(out, id, S_UNKNOWN);
   return false;
 }
 
@@ -1342,11 +1455,15 @@ void Core::poll(Out& out) {
     writeHead(out, node_, OMNI_P("pin.changed"));
     writeNumber(out, "pin", w.pin);
     writeNumber(out, "value", value);
-    out.writeP(OMNI_P("}\n"));
+    out.writeP(S_END);
     out.end();
   }
   pollNfc(out, now);
   pollSensors(out, now);
+  pollTone(now);
+#if OMNI_HAS_I2C
+  pollLcd(now);
+#endif
 #if OMNI_HAS_LEDS
   pollLeds(now);
 #endif
@@ -1511,8 +1628,6 @@ const char* i2cPartName(uint8_t a) {
     case 0x38: return NAME_AHT20;
     case 0x3C:
     case 0x3D: return PART_SSD1306;
-    case 0x27:
-    case 0x3F: return PART_LCD;
     case 0x40: return PART_INA219;
     case 0x44:
     case 0x45: return NAME_SHT3X;
@@ -1520,7 +1635,9 @@ const char* i2cPartName(uint8_t a) {
     case 0x68: return PART_DS3231;
     case 0x76:
     case 0x77: return NAME_BME280;
-    default: return 0;
+    default:
+      // An LCD backpack: a PCF8574 at 0x20 to 0x27, a PCF8574A at 0x38 to 0x3F.
+      return (a >= 0x20 && a <= 0x27) || (a >= 0x39 && a <= 0x3F) ? PART_LCD : 0;
   }
 }
 #endif
@@ -1590,7 +1707,7 @@ void Core::reportReadings(Out& out) {
     if (!isSensor((PeriphType)part.type) || !sensors_[i].has) continue;
     head(out, OMNI_P("sensor"));
     writeReading(out, part, sensors_[i], false);
-    out.writeP(OMNI_P("}\n"));
+    out.writeP(S_END);
     out.end();
   }
 }
@@ -1617,7 +1734,7 @@ bool Core::sensorCommand(const char* cmd, const Args& m, long id, Out& out) {
       error(out, id, s.step == 2 ? OMNI_P("no reading: check the wiring") : OMNI_P("no reading yet"));
       return true;
     }
-    head(out, OMNI_P("ack"));
+    head(out, S_ACK);
     out.writeP(OMNI_P(",\"cmd\":\"sensor.read\""));
     writeReading(out, part, s, false);
   } else {
@@ -1630,14 +1747,14 @@ bool Core::sensorCommand(const char* cmd, const Args& m, long id, Out& out) {
     s.everyS = (uint16_t)seconds;
     unsigned long now = hal_.millis();
     if (s.step != 1 && (long)(s.due - now) > (long)(seconds * 1000)) s.due = now;
-    head(out, OMNI_P("ack"));
+    head(out, S_ACK);
     out.writeP(OMNI_P(",\"cmd\":\"sensor.every\",\"type\":\""));
     out.writeP(periphName(type));
     out.writeP(OMNI_P("\""));
     writeNumber(out, "s", seconds);
   }
   writeId(out, id);
-  out.writeP(OMNI_P("}\n"));
+  out.writeP(S_END);
   out.end();
   return true;
 }
@@ -1799,7 +1916,7 @@ void Core::pollSensors(Out& out, unsigned long now) {
     if (!ok && failedBefore) continue;
     head(out, OMNI_P("sensor"));
     writeReading(out, part, s, true);
-    out.writeP(OMNI_P("}\n"));
+    out.writeP(S_END);
     out.end();
   }
 }
@@ -1820,7 +1937,7 @@ void Core::scanI2c(Out& out, long id) {
     return error(out, id, OMNI_P("the I2C pins have a mode, set pin.mode none first"));
   }
   if (!busUp) hal_.i2cBus(true);
-  head(out, OMNI_P("ack"));
+  head(out, S_ACK);
   out.writeP(OMNI_P(",\"cmd\":\"i2c.scan\""));
   writeNumber(out, "sda", sda);
   writeNumber(out, "scl", scl);
@@ -1848,7 +1965,7 @@ void Core::scanI2c(Out& out, long id) {
   out.writeP(OMNI_P("]"));
   if (!busUp) hal_.i2cBus(false);
   writeId(out, id);
-  out.writeP(OMNI_P("}\n"));
+  out.writeP(S_END);
   out.end();
 }
 #endif
@@ -1959,7 +2076,7 @@ bool Core::ledCommand(const char* cmd, const Args& m, long id, Out& out) {
     leds_.custom = false;
     leds_.on = 1;
   } else {
-    error(out, id, OMNI_P("unknown command"));
+    error(out, id, S_UNKNOWN);
     return true;
   }
   leds_.shown = 0;
@@ -2003,6 +2120,280 @@ void Core::showLeds(unsigned long now) {
     level = (uint8_t)((uint32_t)level * (20 + wave * 235 / 255) / 255);
   }
   hal_.ledShow(level);
+}
+#endif
+
+// ---------------------------------------------------------------- tones
+
+// Reads one whole number of up to 5 digits at *p.
+static bool readUint(const char** p, const char* stop, long* out) {
+  const char* q = *p;
+  long v = 0;
+  while (q < stop && *q >= '0' && *q <= '9' && q - *p < 5) v = v * 10 + (*q++ - '0');
+  if (q == *p || (q < stop && *q >= '0' && *q <= '9')) return false;
+  *p = q;
+  *out = v;
+  return true;
+}
+
+int parseNotes(const char* text, int len, Note* notes, int max) {
+  const char* p = text;
+  const char* stop = text + len;
+  int n = 0;
+  while (p < stop) {
+    long hz, ms;
+    if (n == max || !readUint(&p, stop, &hz) || p == stop || *p++ != ':' || !readUint(&p, stop, &ms)) return -1;
+    if ((hz && (hz < TONE_MIN_HZ || hz > TONE_MAX_HZ)) || ms < 1 || ms > NOTE_MAX_MS) return -1;
+    notes[n].hz = (uint16_t)hz;
+    notes[n].ms = (uint16_t)ms;
+    n++;
+    if (p < stop && *p++ != ',') return -1;
+    if (p == stop && p[-1] == ',') return -1;
+  }
+  return n ? n : -1;
+}
+
+void Core::stopTone() {
+  if (tonePin_ < 0) return;
+  hal_.tone(tonePin_, 0);
+  written_[tonePin_] = 0;
+  tonePin_ = -1;
+}
+
+#if !OMNI_SMALL_BOARD
+// Starts notes_[noteAt_], timed from when the note before it ended.
+bool Core::playNote(unsigned long start) {
+  const Note& note = notes_[noteAt_];
+  noteEnd_ = start + note.ms;
+  return hal_.tone(tonePin_, note.hz);
+}
+#endif
+
+// pin.tone {pin, hz, ms} and pin.melody {pin, notes:"hz:ms,..."}, on a pin
+// in PWM mode. One plays at a time: a new one stops the one before.
+bool Core::toneCommand(const char* cmd, const Args& m, long id, int pin, Out& out) {
+  bool one = named(cmd, S_PIN_TONE);
+  bool melody = named(cmd, OMNI_P("pin.melody"));
+  if (!one && !melody) return false;
+  if (pin < 0) {
+    error(out, id, S_NO_PIN);
+    return true;
+  }
+  if (modes_[pin] != MODE_PWM) {
+    error(out, id, S_PWM_FIRST);
+    return true;
+  }
+  unsigned long now = hal_.millis();
+  long hz = 0, ms = 0;
+  if (one) {
+    if (!m.num("hz", &hz) || (hz && (hz < TONE_MIN_HZ || hz > TONE_MAX_HZ))) {
+      error(out, id, OMNI_P("hz is 0 to stop, or 31 to 20000"));
+      return true;
+    }
+    if (hz && (!m.num("ms", &ms) || ms < 1 || ms > TONE_MAX_MS)) {
+      error(out, id, OMNI_P("ms is 1 to 60000"));
+      return true;
+    }
+    if (!hz) {
+      if (pin == tonePin_) stopTone();
+      ack(out, id, S_PIN_TONE, pin, false, 0);
+      return true;
+    }
+  }
+#if OMNI_SMALL_BOARD
+  if (melody) {
+    error(out, id, OMNI_P("this board plays single tones only"));
+    return true;
+  }
+  stopTone();
+  tonePin_ = (int8_t)pin;
+  noteEnd_ = now + (unsigned long)ms;
+  bool ok = hal_.tone(pin, (uint16_t)hz);
+#else
+  Note parsed[MELODY_MAX];
+  int count = 1;
+  if (melody) {
+    int len;
+    const char* text = m.longStr("notes", &len);
+    if (!text && (text = m.str("notes"))) len = (int)strlen(text);
+    count = text ? parseNotes(text, len, parsed, MELODY_MAX) : -1;
+    if (count < 0) {
+      error(out, id, OMNI_P("notes is up to 64 hz:ms pairs, hz 0 for a rest or 31 to 20000, ms 1 to 10000"));
+      return true;
+    }
+  } else {
+    parsed[0].hz = (uint16_t)hz;
+    parsed[0].ms = (uint16_t)ms;
+  }
+  stopTone();
+  memcpy(notes_, parsed, sizeof(Note) * (size_t)count);
+  noteCount_ = (uint8_t)count;
+  noteAt_ = 0;
+  tonePin_ = (int8_t)pin;
+  bool ok = playNote(now);
+#endif
+  if (!ok) {
+    stopTone();
+#if OMNI_SMALL_BOARD
+    error(out, id, OMNI_P("a tone takes the PWM of pins 3 and 11"));
+#else
+    error(out, id, OMNI_P("no timer is free for a tone"));
+#endif
+    return true;
+  }
+  ack(out, id, one ? S_PIN_TONE : OMNI_P("pin.melody"), pin, false, 0);
+  return true;
+}
+
+void Core::pollTone(unsigned long now) {
+  if (tonePin_ < 0 || (long)(now - noteEnd_) < 0) return;
+#if !OMNI_SMALL_BOARD
+  if (++noteAt_ < noteCount_ && playNote(noteEnd_)) return;
+#endif
+  stopTone();
+}
+
+// ---------------------------------------------------------------- LCD
+
+#if OMNI_HAS_I2C
+// The HD44780's 4-bit set up (datasheet figure 24): more than 40 ms after
+// power, function set 3 three times (4.1 ms, then 100 us between them),
+// then 2 for 4-bit mode. Each step waits a millisecond more than it needs,
+// since millis() may tick at any point of the first one.
+
+
+void lcdLine(const char* s, uint8_t out[LCD_COLS]) {
+  int n = 0;
+  const uint8_t* p = (const uint8_t*)s;
+  while (*p && n < LCD_COLS) {
+    uint8_t c = *p++;
+    if (c >= 0x20 && c < 0x7F) {
+      out[n++] = c;
+      continue;
+    }
+    // A UTF-8 lead byte and its continuation bytes are one character.
+    int more = (c & 0xE0) == 0xC0 ? 1 : (c & 0xF0) == 0xE0 ? 2 : (c & 0xF8) == 0xF0 ? 3 : 0;
+    bool degree = c == 0xC2 && *p == 0xB0;
+    while (more-- && (*p & 0xC0) == 0x80) p++;
+    out[n++] = degree ? 0xDF : '?';
+  }
+  while (n < LCD_COLS) out[n++] = ' ';
+}
+
+// One 4-bit transfer: the nibble on D4 to D7, latched as E falls.
+bool Core::lcdNibble(uint8_t address, uint8_t nibble) {
+  uint8_t v = (uint8_t)((nibble << 4) | (lcd_.light ? LCD_LIGHT : 0));
+  const uint8_t bytes[] = {v, (uint8_t)(v | LCD_EN), v};
+  return hal_.i2cWrite(address, bytes, 3);
+}
+
+// A command or (data) a character, high nibble first, in one transfer.
+bool Core::lcdByte(uint8_t address, uint8_t value, bool data) {
+  uint8_t low = (uint8_t)((data ? LCD_RS : 0) | (lcd_.light ? LCD_LIGHT : 0));
+  uint8_t hi = (uint8_t)((value & 0xF0) | low);
+  uint8_t lo = (uint8_t)((value << 4) | low);
+  const uint8_t bytes[] = {hi, (uint8_t)(hi | LCD_EN), hi, lo, (uint8_t)(lo | LCD_EN), lo};
+  return hal_.i2cWrite(address, bytes, 6);
+}
+
+// Sets the LCD up a step per call, never waiting in the loop, then writes
+// the backlight and each line that changed, one line per call.
+void Core::pollLcd(unsigned long now) {
+  const Part* part = findPart(periph_, PERIPH_LCD_I2C);
+  if (!part || (long)(now - lcd_.due) < 0) return;
+  uint8_t a = partAddress(*part);
+  bool ok = true;
+  unsigned long wait = 2;
+  switch (lcd_.step) {
+    case 0: {
+      uint8_t light = lcd_.light ? LCD_LIGHT : 0;
+      ok = hal_.i2cWrite(a, &light, 1) && lcdNibble(a, 0x3);
+      wait = 6;
+      break;
+    }
+    case 1:
+    case 2: ok = lcdNibble(a, 0x3); break;
+    case 3: ok = lcdNibble(a, 0x2); break;
+    case 4:
+      // Two lines of 5x8 dots, the display off, then clear, which takes 1.52 ms.
+      ok = lcdByte(a, 0x28, false) && lcdByte(a, 0x08, false) && lcdByte(a, 0x01, false);
+      wait = 3;
+      break;
+    case 5:
+      // The cursor moves right, and the display on with no cursor.
+      ok = lcdByte(a, 0x06, false) && lcdByte(a, 0x0C, false);
+      break;
+    default:
+      // Set up: the backlight, then each line that changed.
+      if (lcd_.dirty & 4) {
+        uint8_t light = lcd_.light ? LCD_LIGHT : 0;
+        ok = hal_.i2cWrite(a, &light, 1);
+        if (ok) lcd_.dirty &= (uint8_t)~4;
+      } else if (lcd_.dirty & 3) {
+        int row = (lcd_.dirty & 1) ? 0 : 1;
+        ok = lcdByte(a, (uint8_t)(0x80 | (row ? 0x40 : 0)), false);
+        for (int i = 0; ok && i < LCD_COLS; i++) ok = lcdByte(a, lcd_.text[row][i], true);
+        if (ok) lcd_.dirty &= (uint8_t)~(1 << row);
+      }
+      if (!ok) break;
+      return;
+  }
+  if (!ok) {
+    // It stopped answering: set it up again later, and show everything again.
+    lcd_.step = 0;
+    lcd_.dirty = 7;
+    lcd_.due = now + LCD_RETRY_MS;
+    return;
+  }
+  lcd_.step++;
+  lcd_.due = now + wait;
+}
+
+// lcd.text {l1, l2} (each optional), lcd.clear and lcd.backlight {value}.
+// The text is kept, and goes to the LCD as soon as it is set up.
+bool Core::lcdCommand(const char* cmd, const Args& m, long id, Out& out) {
+  if (!prefixed(cmd, OMNI_P("lcd."))) return false;
+  if (!findPart(periph_, PERIPH_LCD_I2C)) {
+    error(out, id, OMNI_P("no LCD is set, periph.set lcd_i2c first"));
+    return true;
+  }
+  long value = 0;
+  bool hasValue = false;
+  if (named(cmd, OMNI_P("lcd.text"))) {
+    const Args::Field* lines[2] = {m.get("l1"), m.get("l2")};
+    if (!lines[0] && !lines[1]) {
+      error(out, id, OMNI_P("needs l1, l2 or both"));
+      return true;
+    }
+    for (int row = 0; row < 2; row++) {
+      if (lines[row] && lines[row]->kind != 1) {
+        error(out, id, OMNI_P("l1 and l2 are text"));
+        return true;
+      }
+    }
+    for (int row = 0; row < 2; row++) {
+      if (!lines[row]) continue;
+      lcdLine(lines[row]->text, lcd_.text[row]);
+      lcd_.dirty |= (uint8_t)(1 << row);
+    }
+  } else if (named(cmd, OMNI_P("lcd.clear"))) {
+    memset(lcd_.text, ' ', sizeof(lcd_.text));
+    lcd_.dirty |= 3;
+  } else if (named(cmd, OMNI_P("lcd.backlight"))) {
+    if (!m.num("value", &value)) {
+      error(out, id, OMNI_P("needs value, true or false"));
+      return true;
+    }
+    lcd_.light = value != 0;
+    value = lcd_.light;
+    hasValue = true;
+    lcd_.dirty |= 4;
+  } else {
+    error(out, id, S_UNKNOWN);
+    return true;
+  }
+  ack(out, id, cmd, -1, hasValue, (int)value);
+  return true;
 }
 #endif
 
@@ -2212,7 +2603,7 @@ void Core::pollRx(Out& out, unsigned long now) {
           }
           out.writeP(OMNI_P("\""));
         }
-        out.writeP(OMNI_P("}\n"));
+        out.writeP(S_END);
         out.end();
       }
     }
@@ -2284,13 +2675,15 @@ void sanitizeSettings(Settings& settings, const BoardProfile& board) {
     if (!isPart(type) || !periphBuiltIn(type) || findPart(kept, type)) continue;
     if (type == PERIPH_WS2812 && (part.arg < 1 || part.arg > LED_MAX)) continue;
     if (onI2c(type)) {
-      uint8_t first, second;
-      i2cAddresses(type, &first, &second);
-      if (part.arg && part.arg != first && part.arg != second) continue;
+#if OMNI_HAS_I2C
+      if (part.arg && !i2cAddressValid(type, part.arg)) continue;
+#endif
       part.pin = -1;
     } else if (type != PERIPH_WS2812) {
       part.arg = 0;
     }
+    // No part this firmware drives takes a second pin yet.
+    part.pin2 = -1;
     kept.parts[slot] = part;
     if (checkPeriphs(kept, board, type)) {
       memset(&kept.parts[slot], 0, sizeof(Part));
@@ -2312,6 +2705,54 @@ void sanitizeSettings(Settings& settings, const BoardProfile& board) {
   if (sleep.level > 1) sleep.level = 0;
   if (sleep.awakeS < 5 || sleep.awakeS > 120) sleep.awakeS = 15;
 #endif
+}
+
+static_assert(sizeof(SettingsV5) <= sizeof(Settings), "flash holds a version 5 layout in the room of the new one");
+
+bool upgradeSettings(Settings& s) {
+  uint32_t magic = s.magic;
+  if (magic == SETTINGS_MAGIC) return false;
+  bool v5 = magic == SETTINGS_MAGIC_V5;
+  bool v4 = v5 || magic == SETTINGS_MAGIC_V4;
+  bool v3 = v4 || magic == SETTINGS_MAGIC_V3;
+  bool known = v3 || magic == SETTINGS_MAGIC_V2;
+  SettingsV5 old;
+  memcpy(&old, &s, sizeof(old));
+  memset(&s, 0, sizeof(s));
+  s.magic = SETTINGS_MAGIC;
+  s.periph = noPeriphs();
+  if (!known) return false;  // never set up: nothing to write back yet
+#if OMNI_HAS_WIFI
+  memcpy(s.ssid, old.ssid, sizeof(s.ssid));
+  memcpy(s.password, old.password, sizeof(s.password));
+#endif
+  memcpy(s.node, old.node, sizeof(s.node));
+  // Each version's fields are where version 5 has them; the rest were never written.
+  s.periph.irPin = old.periph.irPin;
+  if (v3) s.periph.rfPin = old.periph.rfPin;
+  if (v4) {
+    s.periph.nfc = old.periph.nfc;
+    s.periph.nfcSs = old.periph.nfcSs;
+    s.periph.nfcRst = old.periph.nfcRst;
+  }
+  if (!v5) return true;
+  for (int i = 0; i < MAX_PARTS; i++) {
+    Part& part = s.periph.parts[i];
+    part.type = old.periph.parts[i].type;
+    part.pin = old.periph.parts[i].pin;
+    part.arg = old.periph.parts[i].arg;
+    part.pin2 = -1;
+  }
+#if OMNI_HAS_UPDATE
+  memcpy(s.key, old.key, sizeof(s.key));
+  s.hasKey = old.hasKey;
+  s.imageSize = old.imageSize;
+  s.counter = old.counter;
+#endif
+#if OMNI_HAS_SLEEP
+  s.sleep = old.sleep;
+#endif
+  return true;
 }
 
 #if OMNI_HAS_WIFI
@@ -2353,7 +2794,7 @@ void Setup::wifiStatus(Out& out, long id) {
 #endif
   hal_.statusExtra(out);
   writeId(out, id);
-  out.writeP(OMNI_P("}\n"));
+  out.writeP(S_END);
   out.end();
 }
 
@@ -2459,7 +2900,7 @@ bool Setup::handle(const char* cmd, const Args& args, long id, Out& out) {
 #else
       core_.error(out, id,
                   OMNI_P("type is ir, rf, nfc_rc522, nfc_pn532, dht22, ds18b20, bme280, sht3x, aht20, bh1750, "
-                         "ws2812, ir_rx or rf_rx"));
+                         "ws2812, ir_rx, rf_rx or lcd_i2c"));
 #endif
     } else if (!periphBuiltIn(type)) {
       core_.error(out, id, OMNI_P("this board's firmware has no driver for that type"));
@@ -2481,14 +2922,6 @@ bool Setup::handle(const char* cmd, const Args& args, long id, Out& out) {
 static int pinValue(const Args::Field* f) {
   if (!f || f->kind != 2 || f->number < -1 || f->number >= MAX_PINS) return -2;
   return (int)f->number;
-}
-
-static bool prefixed(const char* text, const char* literal) {
-#ifdef __AVR__
-  return strncmp_P(text, literal, strlen_P(literal)) == 0;
-#else
-  return strncmp(text, literal, strlen(literal)) == 0;
-#endif
 }
 
 // alias is ir.pin or rf.pin, {"pin": n} with -1 for none.
@@ -2542,18 +2975,19 @@ void Setup::setPeriph(Out& out, long id, const Args& args, bool alias, PeriphTyp
   } else if (type == PERIPH_RF) {
     next.rfPin = (int8_t)first;
   } else if (isPart(type)) {
-    Part part = {(uint8_t)type, (int8_t)(takesPin ? first : -1), 0};
+    Part part = {(uint8_t)type, (int8_t)(takesPin ? first : -1), 0, -1};
     long arg = 0;
     if (type == PERIPH_WS2812) {
       if (!args.num("count", &arg) || arg < 1 || arg > LED_MAX) {
         return core_.error(out, id, OMNI_P("count is the number of LEDs, 1 to 300"));
       }
-    } else if (onI2c(type) && args.num("address", &arg)) {
-      uint8_t a, b;
-      i2cAddresses(type, &a, &b);
-      if (arg != a && (arg != b || !b)) return core_.error(out, id, OMNI_P("address is not one this part answers at"));
-      if (arg == a) arg = 0;
     }
+#if OMNI_HAS_I2C
+    else if (onI2c(type) && args.num("address", &arg)) {
+      if (!i2cAddressValid(type, arg)) return core_.error(out, id, OMNI_P("address is not one this part answers at"));
+      if (arg == defaultAddress(type)) arg = 0;
+    }
+#endif
     part.arg = (uint16_t)arg;
     // Setting a type again moves it; a new one takes a free slot.
     Part* slot = 0;
@@ -2584,12 +3018,15 @@ void Setup::applyPeriphs(Out& out, long id, const Periphs& next, PeriphType chan
   bool nfc = changed == PERIPH_NFC_RC522 || changed == PERIPH_NFC_PN532;
   bool part = isPart(changed);
   PeriphIssue issue = checkPeriphs(next, board, changed);
+#if !OMNI_SMALL_BOARD
+  if (issue == PERIPH_NO_BUS) return core_.error(out, id, OMNI_P("this board has no pins for that part's bus"));
+#endif
   if (issue == PERIPH_NOT_OUTPUT) {
     return core_.error(out, id, alias ? OMNI_P("pin must be an output pin, or -1 for none")
                                       : OMNI_P("pins must be output pins on this board"));
   }
   if (issue == PERIPH_NOT_INPUT) return core_.error(out, id, OMNI_P("pins.rx must be an input pin on this board"));
-  int8_t pins[6];
+  int8_t pins[PERIPH_PINS_MAX];
   int n = periphPins(next, board, changed, pins);
   for (int i = 0; i < n; i++) {
     if (core_.modeOf(pins[i]) == MODE_NONE) continue;
@@ -2608,6 +3045,10 @@ void Setup::applyPeriphs(Out& out, long id, const Periphs& next, PeriphType chan
     case PERIPH_IS_NFC: return core_.error(out, id, OMNI_P("that pin is used by the NFC reader"));
     case PERIPH_IS_PART:
       return core_.error(out, id, OMNI_P("that pin is used by another part, see periph in describe"));
+#if OMNI_HAS_I2C
+    case PERIPH_SAME_ADDRESS:
+      return core_.error(out, id, OMNI_P("another I2C part answers at that address, give one its other address"));
+#endif
     default: break;
   }
   settings_.periph = next;
@@ -2878,11 +3319,11 @@ bool Setup::acceptWifi(char* line, Out& out) {
   if (counter <= lastCounter_) {
     // The counter it must pass, so an engine that restarted catches up. A
     // command seen before never passes it again.
-    core_.head(out, OMNI_P("error"));
+    core_.head(out, S_ERROR);
     out.writeP(OMNI_P(",\"message\":\"that command is old or was sent before\""));
     writeU64(out, "counter", lastCounter_);
     writeId(out, id);
-    out.writeP(OMNI_P("}\n"));
+    out.writeP(S_END);
     out.end();
     return false;
   }
@@ -2901,13 +3342,13 @@ void Setup::stopUpdate() {
 
 // An error that also says where the next chunk starts.
 static void chunkError(Core& core, Out& out, long id, const char* message, uint32_t next) {
-  core.head(out, OMNI_P("error"));
+  core.head(out, S_ERROR);
   out.writeP(OMNI_P(",\"message\":\""));
   out.writeP(message);
   out.writeP(OMNI_P("\""));
   writeNumber(out, "next", (long)next);
   writeId(out, id);
-  out.writeP(OMNI_P("}\n"));
+  out.writeP(S_END);
   out.end();
 }
 
@@ -2946,12 +3387,12 @@ bool Setup::update(const char* cmd, const Args& args, long id, Out& out) {
     }
     nonceSet_ = true;
     toHex(nonce_, 16, hex);
-    core_.head(out, OMNI_P("ack"));
+    core_.head(out, S_ACK);
     out.writeP(OMNI_P(",\"cmd\":\"ota.nonce\",\"nonce\":\""));
     out.write(hex);
     out.writeP(OMNI_P("\""));
     writeId(out, id);
-    out.writeP(OMNI_P("}\n"));
+    out.writeP(S_END);
     out.end();
     return true;
   }
@@ -2991,11 +3432,11 @@ bool Setup::update(const char* cmd, const Args& args, long id, Out& out) {
     memcpy(expected_, expected, 32);
     hash_.reset();
     updateSeen_ = now;
-    core_.head(out, OMNI_P("ack"));
+    core_.head(out, S_ACK);
     out.writeP(OMNI_P(",\"cmd\":\"ota.begin\""));
     writeNumber(out, "size", (long)size);
     writeId(out, id);
-    out.writeP(OMNI_P("}\n"));
+    out.writeP(S_END);
     out.end();
     return true;
   }
@@ -3051,11 +3492,11 @@ bool Setup::update(const char* cmd, const Args& args, long id, Out& out) {
     }
     // A chunk sent again (its ack was lost) is acked again and not written.
     updateSeen_ = now;
-    core_.head(out, OMNI_P("ack"));
+    core_.head(out, S_ACK);
     out.writeP(OMNI_P(",\"cmd\":\"ota.data\""));
     writeNumber(out, "next", (long)written_);
     writeId(out, id);
-    out.writeP(OMNI_P("}\n"));
+    out.writeP(S_END);
     out.end();
     return true;
   }
@@ -3075,12 +3516,12 @@ bool Setup::update(const char* cmd, const Args& args, long id, Out& out) {
   hal_.saveSettings();
   restartAt_ = (now + UPDATE_RESTART_MS) | 1;
   toHex(got, 32, hex);
-  core_.head(out, OMNI_P("ack"));
+  core_.head(out, S_ACK);
   out.writeP(OMNI_P(",\"cmd\":\"ota.end\",\"sha256\":\""));
   out.write(hex);
   out.writeP(OMNI_P("\""));
   writeId(out, id);
-  out.writeP(OMNI_P("}\n"));
+  out.writeP(S_END);
   out.end();
   return true;
 }
@@ -3112,11 +3553,11 @@ bool Setup::sleepCommand(const char* cmd, const Args& args, long id, Out& out) {
     }
     hold_ = value > 0;
     holdUntil_ = now + (unsigned long)value * 1000UL;
-    core_.head(out, OMNI_P("ack"));
+    core_.head(out, S_ACK);
     out.writeP(OMNI_P(",\"cmd\":\"sleep.hold\""));
     writeNumber(out, "s", value);
     writeId(out, id);
-    out.writeP(OMNI_P("}\n"));
+    out.writeP(S_END);
     out.end();
     return true;
   }
@@ -3150,11 +3591,11 @@ bool Setup::sleepCommand(const char* cmd, const Args& args, long id, Out& out) {
   // The time awake counts from now, so a board just set up does not sleep at once.
   wokeAt_ = now;
   if (joined_) joinedAt_ = now;
-  core_.head(out, OMNI_P("ack"));
+  core_.head(out, S_ACK);
   out.writeP(OMNI_P(",\"cmd\":\"sleep.set\""));
   writeNumber(out, "minutes", value);
   writeId(out, id);
-  out.writeP(OMNI_P("}\n"));
+  out.writeP(S_END);
   out.end();
   return true;
 }
@@ -3225,7 +3666,7 @@ void Setup::poll(Out& out, unsigned long now) {
   uint32_t seconds = (uint32_t)s.minutes * 60;
   core_.head(out, OMNI_P("sleep"));
   writeNumber(out, "s", (long)seconds);
-  out.writeP(OMNI_P("}\n"));
+  out.writeP(S_END);
   out.end();
   joined_ = false;
   hold_ = false;

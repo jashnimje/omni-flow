@@ -31,6 +31,15 @@
 // core one burst from the IR or RF receiver, and {"cmd":"sim.leds"} answers
 // the strip's level and first 8 pixels.
 //
+// A 16x2 LCD behind a PCF8574 backpack sits on the I2C bus at 0x27, and
+// decodes what the board writes to it (host/fake_lcd.h). {"cmd":"sim.lcd"}
+// answers what it shows: {"event":"sim.lcd","ready":true,"light":true,
+// "l1":"...","l2":"...","tooSoon":0}, each LCD code outside printable ASCII
+// as \u00XX (the degree sign is \u00df). "address" moves it, "missing":true
+// takes it off the bus, and "power":true starts it again as if just powered.
+// Every tone the board plays is reported as
+// {"event":"sim.tone","pin":5,"hz":440}, hz 0 when it stops.
+//
 // An update is written to memory. When the board restarts (after ota.end, or
 // after a deep sleep) it starts again from boot with the same settings, and
 // reports the SHA-256 of the image the update wrote as the image it runs.
@@ -52,6 +61,7 @@
 #include <vector>
 
 #include "../omni_core.h"
+#include "fake_lcd.h"
 
 using namespace omni;
 
@@ -87,6 +97,10 @@ static int simLevel = -1;  // the strip's last shown level, -1 for never
 static uint8_t simPixels[LED_MAX * 3];
 
 static std::vector<uint16_t> simBursts[2];
+
+static FakeLcd simLcd;
+static uint8_t simLcdAddress = 0x27;
+static bool simLcdMissing = false;
 
 // The BMP280 datasheet's example (3.12): 25.08 C and 100653.27 Pa, with
 // humidity trimming values in the range real parts have.
@@ -134,7 +148,7 @@ static PeriphType simAt(uint8_t address) {
   PeriphType types[] = {PERIPH_BME280, PERIPH_SHT3X, PERIPH_AHT20, PERIPH_BH1750};
   for (unsigned i = 0; i < sizeof(types) / sizeof(types[0]); i++) {
     if (simSensors[types[i]].missing) continue;
-    Part part = {(uint8_t)types[i], -1, 0};
+    Part part = {(uint8_t)types[i], -1, 0, -1};
     if (partAddress(part) == address) return types[i];
   }
   return PERIPH_NONE;
@@ -201,6 +215,10 @@ class SimHal : public Hal {
   void applyPeriphs(const Periphs&) override {}
   void i2cBus(bool) override {}
   bool i2cWrite(uint8_t address, const uint8_t* data, int len) override {
+    if (address == simLcdAddress && !simLcdMissing) {
+      simLcd.write(data, len, millis());
+      return true;
+    }
     PeriphType type = simAt(address);
     if (type == PERIPH_NONE) return false;
     if (type == PERIPH_BME280 && len >= 1) bmePointer = data[0];
@@ -272,6 +290,14 @@ class SimHal : public Hal {
     simPixels[3 * index] = r, simPixels[3 * index + 1] = g, simPixels[3 * index + 2] = b;
   }
   void ledShow(uint8_t level) override { simLevel = level; }
+  bool tone(int pin, uint16_t hz) override {
+    if (!irOut) return true;
+    char buf[96];
+    snprintf(buf, sizeof(buf), "{\"node\":\"%s\",\"event\":\"sim.tone\",\"pin\":%d,\"hz\":%u}\n", simCore->node(), pin, hz);
+    irOut->write(buf);
+    irOut->end();
+    return true;
+  }
   int takeRx(Rx which, uint16_t* us, int max) override {
     std::vector<uint16_t>& burst = simBursts[which];
     if (burst.empty()) return 0;
@@ -561,6 +587,45 @@ static void simLeds(Out& out, long id) {
   out.end();
 }
 
+// One LCD line as JSON text: printable ASCII as it is, every other code
+// as \u00XX.
+static void writeLcdLine(Out& out, const std::string& line) {
+  out.write("\"");
+  for (unsigned char c : line) {
+    char buf[8];
+    if (c >= 0x20 && c < 0x7F && c != '"' && c != '\\') {
+      buf[0] = (char)c;
+      buf[1] = 0;
+    } else {
+      snprintf(buf, sizeof(buf), "\\u%04x", c);
+    }
+    out.write(buf);
+  }
+  out.write("\"");
+}
+
+static void simLcdCommand(const Args& args, Out& out, long id) {
+  long value;
+  if (args.num("address", &value)) simLcdAddress = (uint8_t)value;
+  if (args.num("missing", &value)) simLcdMissing = value != 0;
+  if (args.num("power", &value) && value) simLcd.reset();
+  char buf[128];
+  snprintf(buf, sizeof(buf), "{\"node\":\"%s\",\"event\":\"sim.lcd\",\"ready\":%s,\"light\":%s,\"l1\":", simCore->node(),
+           simLcd.ready() ? "true" : "false", simLcd.light ? "true" : "false");
+  out.write(buf);
+  writeLcdLine(out, simLcd.line(0));
+  out.write(",\"l2\":");
+  writeLcdLine(out, simLcd.line(1));
+  snprintf(buf, sizeof(buf), ",\"tooSoon\":%d", simLcd.tooSoon);
+  out.write(buf);
+  if (id >= 0) {
+    snprintf(buf, sizeof(buf), ",\"id\":%ld", id);
+    out.write(buf);
+  }
+  out.write("}\n");
+  out.end();
+}
+
 static bool simCommand(const char* line, Out& out, unsigned long now) {
   if (!strstr(line, "\"sim.")) return false;
   Args args;
@@ -576,6 +641,8 @@ static bool simCommand(const char* line, Out& out, unsigned long now) {
     simRx(args, out, id);
   } else if (!strcmp(cmd, "sim.leds")) {
     simLeds(out, id);
+  } else if (!strcmp(cmd, "sim.lcd")) {
+    simLcdCommand(args, out, id);
   } else if (!strcmp(cmd, "sim.wifi")) {
     long connected = 1;
     args.num("connected", &connected);

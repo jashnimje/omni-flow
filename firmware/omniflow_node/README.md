@@ -1,6 +1,6 @@
 # OmniFlow node firmware
 
-One Arduino sketch for ESP32, ESP8266, Raspberry Pi Pico W and Arduino Uno. It speaks protocol v2 (`docs/engine-design.md`, "Universal board runtime"): every usable pin is offered with its capabilities, and the app decides at runtime what each pin does. You never edit or reflash it to add a button, relay, servo or sensor.
+One Arduino sketch for ESP32, ESP32-S3, ESP8266 (the ESP-01 included), Raspberry Pi Pico W and Arduino Uno. It speaks protocol v2 (`docs/engine-design.md`, "Universal board runtime"): every usable pin is offered with its capabilities, and the app decides at runtime what each pin does. You never edit or reflash it to add a button, relay, servo or sensor.
 
 ## Flash
 
@@ -27,11 +27,17 @@ Then compile and upload for your board:
 | Arduino Nano (ATmega328P) | `arduino:avr:nano` |
 | ESP8266 (NodeMCU, Wemos D1 mini) | `esp8266:esp8266:nodemcuv2` |
 | Raspberry Pi Pico W | `rp2040:rp2040:rpipicow:flash=2097152_1048576` |
-| ESP32 dev board (classic ESP32, not S2, S3, C3 or C6) | `esp32:esp32:esp32` |
+| ESP32 dev board (classic ESP32) | `esp32:esp32:esp32` |
+| ESP32-S3 N16R8 (16 MB flash, 8 MB octal PSRAM) | `esp32:esp32:esp32s3:CDCOnBoot=cdc,PSRAM=opi,FlashSize=16M,FlashMode=qio,PartitionScheme=app3M_fat9M_16MB` |
+| ESP-01 and ESP-01S (1 MB) | `esp8266:esp8266:generic:eesz=1M` |
+
+The S2, C3 and C6 are refused at compile time. The S3's partition scheme has two 3 MB app slots, so it takes wireless updates. The ESP-01 is the core's Generic ESP8266 Module, which builds the ESP-01's own pin profile, so an ESP-12 module goes as the NodeMCU instead. Its 1 MB layout has no filesystem, which leaves about 500 KB for an update; `check.sh` fails if the image outgrows it. An ESP-01 has no USB port, so flashing it needs a USB serial adapter at 3.3 V, with GPIO0 held low while it powers up.
 
 ```sh
 arduino-cli compile --fqbn <fqbn> --upload --port /dev/cu.usbmodem1101 firmware/omniflow_node
 ```
+
+On the S3, commands are taken from both USB ports: the native one and UART0 behind the board's USB serial chip. Every reply and event goes out on both.
 
 The Pico W build keeps 1 MB of its 2 MB flash for LittleFS, where a wireless update is staged before the core's loader copies it in. Its settings live in the last sector either way, so a Pico W flashed with the old layout keeps them.
 
@@ -54,9 +60,20 @@ After that the board announces itself on Wi-Fi with a hello broadcast to UDP 389
 
 ## Pins
 
-`describe` lists every pin the board offers with its capabilities (`in`, `pullup`, `out`, `pwm`, `servo`, `adc`), whether IR and RF pins are set (`"ir"`, `"rf"`), how many pins it can watch (`watches`), the peripherals attached (`periph`) and the types this firmware can take (`periphTypes`), and the pins that have a mode now (`set`). A peripheral's pins, its bus pins included, are left out of the list and refused by every pin command. `pin.mode` with mode `none` releases a pin to a plain input and stops its watch.
+`describe` lists every pin the board offers with its capabilities (`in`, `pullup`, `out`, `pwm`, `servo`, `adc`, and `strap` on a boot strapping pin), whether IR and RF pins are set (`"ir"`, `"rf"`), how many pins it can watch (`watches`), the peripherals attached (`periph`) and the types this firmware can take (`periphTypes`), and the pins that have a mode now (`set`). A peripheral's pins, its bus pins included, are left out of the list and refused by every pin command. `pin.mode` with mode `none` releases a pin to a plain input and stops its watch.
 
 `pin.mode` with mode `out` takes an optional `"value"` of 0 or 1, the level the pin drives from the instant it becomes an output, so an active-low relay is given 1 and never clicks on during setup. The board sets the output latch while the pin is still an input, then switches it to output. Sending the same `out` mode again with a value changes the level only while no `pin.write` has set it since the mode was set, so a resent setup never undoes a level the host chose. The ack carries `"value"` (the level now) whenever a value was sent. A value with any other mode is refused.
+
+A `strap` pin works, but a part that pulls it the wrong way at power on stops the board from starting or sends it into its flash loader:
+
+| Board | Strapping pins offered | Never offered |
+| --- | --- | --- |
+| ESP32 | 0, 2, 5, 12, 15 | 1 and 3 (UART0), 6 to 11 (flash), 20, 24, 28 to 31 |
+| ESP32-S3 | 0, 3, 46 | 19 and 20 (USB), 26 to 32 (flash), 33 to 37 (octal PSRAM), 43 and 44 (UART0), 45 (it picks the flash voltage) |
+| ESP8266 | 0, 2, 15 | 1 and 3 (serial), 6 to 11 (flash) |
+| ESP-01 | 0, 2 | everything else |
+
+On the S3, ADC is on 1 to 10 (ADC1), since ADC2 does not read while Wi-Fi is on. GPIO 38 or 48 drives the on-board RGB LED, depending on the board's revision; both are offered. The ESP-01 keeps GPIO1 and GPIO3 as its serial port, because `omni board setup` and every setup command come over it, and its TX pin prints the boot log at power on.
 
 ## Peripherals
 
@@ -81,8 +98,9 @@ A peripheral is a part wired to fixed pins: an IR LED, a 433 MHz transmitter, an
 | `ws2812` | `data` | `"count"`, the number of LEDs, 1 to 300 |
 | `ir_rx` | `rx`, an IR receiver module's output (VS1838B, TSOP382) | nothing |
 | `rf_rx` | `rx`, a 433 MHz receiver's data pin | nothing |
+| `lcd_i2c` | none | the I2C bus, and an optional `"address"` (see LCD) |
 
-The I2C parts share the bus with each other and with the PN532. Their addresses are the default, or the other one their address pin picks: BME280 0x76 or 0x77, SHT3x 0x44 or 0x45, AHT20 0x38 only, BH1750 0x23 or 0x5C. A receiver's pin must be an input pin (the ESP32's input-only 34 to 39 are fine); every other part's pin must be an output pin. One of each type at a time: setting a type again moves it.
+The I2C parts share the bus with each other and with the PN532. Their addresses are the default, or the other one their address pin picks: BME280 0x76 or 0x77, SHT3x 0x44 or 0x45, AHT20 0x38 only, BH1750 0x23 or 0x5C, the LCD 0x27, or 0x20 to 0x27 (PCF8574) and 0x38 to 0x3F (PCF8574A). Two I2C parts never share an address: a `periph.set` that would is refused with `another I2C part answers at that address, give one its other address`, and of two stored at one address the later is dropped at boot. The PN532 answers at 0x24, and an AHT20, a BH1750 or the PN532 can sit where an LCD backpack's jumpers point. A receiver's pin must be an input pin (the ESP32's input-only 34 to 39 are fine); every other part's pin must be an output pin. One of each type at a time: setting a type again moves it.
 
 Every pin a peripheral takes must have no mode and must not belong to another peripheral. `periph.set` for a type already set moves it to the new pins. One NFC reader at a time: setting the other type is refused until `periph.clear` removes the first. `periph.clear` for a type that is not set still acks. Both commands are refused over Wi-Fi.
 
@@ -95,18 +113,22 @@ Every pin a peripheral takes must have no mode and must not belong to another pe
 
 | Board | SPI (`sck`, `miso`, `mosi`) | I2C (`sda`, `scl`) | `periphTypes` | Parts at once |
 | --- | --- | --- | --- | --- |
-| ESP32 | 18, 19, 23 | 21, 22 | all 13 | 8 |
-| ESP8266 | 14, 12, 13 | 4, 5 | all 13 | 8 |
-| Pico W | 18, 16, 19 | 4, 5 | all 13 | 8 |
+| ESP32 | 18, 19, 23 | 21, 22 | all 14 | 8 |
+| ESP32-S3 | 12, 13, 11 | 8, 9 | all 14 | 8 |
+| ESP8266 | 14, 12, 13 | 4, 5 | all 14 | 8 |
+| ESP-01 | none | 0, 2 | all but `nfc_rc522` | 8 |
+| Pico W | 18, 16, 19 | 4, 5 | all 14 | 8 |
 | Uno | 13, 12, 11, and 10 as `hw_ss` | not used | `ir`, `rf`, `nfc_rc522`, `dht22`, `ds18b20` | 1 |
 
 "Parts" are the types after the NFC readers (sensors, the strip, the receivers); IR, RF and the NFC reader do not count.
 
+The S3's default chip select is 10, which `ss` usually takes; an S3 SPI master needs no SS output, so 10 is not held otherwise. A part whose bus the board does not wire out is refused with `this board has no pins for that part's bus`.
+
 An AVR SPI master leaves master mode when its SS pin goes low as an input, so the Uno keeps pin 10 as an output while the RC522 is on. It shows as `hw_ss` unless 10 is `ss` itself.
 
-The Uno's RAM sets what it takes. The sketch's globals must stay under 1100 bytes so the stack has room, and they are 1087 bytes now (flash 31450 of 32256). The Wire library's buffers alone take 182 bytes, so the Uno has no PN532 and no I2C sensors. An LED strip needs 3 bytes per LED and a receiver a buffer of 400 bytes, so it has neither, and it sends NEC only. It holds one part, a DHT22 or a DS18B20, whose drivers need no buffer. A `periph.set` for a type it lacks answers `this board's firmware has no driver for that type`, and `periphTypes` leaves it out.
+The Uno's RAM sets what it takes. The sketch's globals must stay under 1100 bytes so the stack has room, which `check.sh` checks, and they are 993 bytes now (flash 31598 of 32256). The Wire library's buffers alone take 182 bytes, so the Uno has no PN532, no I2C sensors and no LCD. An LED strip needs 3 bytes per LED and a receiver a buffer of 400 bytes, so it has neither, and it sends NEC only. It holds one part, a DHT22 or a DS18B20, whose drivers need no buffer. A `periph.set` for a type it lacks answers `this board's firmware has no driver for that type`, and `periphTypes` leaves it out.
 
-The settings layout is version 5 (`OMN5`). A board flashed with this firmware keeps its version 2, 3 or 4 settings and reads them with no parts, no key and no sleep.
+The settings layout is version 6 (`OMN6`), which gives each part a second pin for a part wired to two, such as a modem's TX and RX. No part this firmware drives uses it yet, so describe shows none. A board flashed with this firmware keeps its version 5 settings whole, its parts with no second pin, and reads version 2, 3 or 4 settings with no parts, no key and no sleep. The core reads every layout (`upgradeSettings`), and the core tests cover each.
 
 ## NFC readers
 
@@ -158,6 +180,42 @@ A WS2812 strip (`periph.set` `ws2812` with `data` and `count`) takes:
 - `{"cmd":"led.effect","name":"rainbow","speed":60}`: `solid`, `rainbow`, `breathe` or `chase`, speed 1 to 100, in the colour set last
 
 None is kept in flash. Effects run in the loop at 50 frames a second.
+
+## LCD
+
+A 16x2 character LCD (HD44780) behind a PCF8574 or PCF8574A I2C backpack, `periph.set` `lcd_i2c` with an optional `"address"` (39, 0x27, by default). Not on the Uno, whose describe leaves it out of `periphTypes`.
+
+- `{"cmd":"lcd.text","l1":"Living 21.5°C","l2":"Door open"}`: each line is optional, and is cut or padded with spaces to 16 characters. Plain ASCII shows as it is, the degree sign as the LCD's own degree sign (0xDF), and every other character as `?`.
+- `{"cmd":"lcd.clear"}`: both lines blank
+- `{"cmd":"lcd.backlight","value":false}`: the backlight off, or on with `true`
+
+None is kept in flash. The board keeps the text and acks at once, sets the LCD up a step at a time in the loop (power-up wait, then the HD44780's 4-bit sequence with its 4.1 ms and 100 us waits, then clear), and then writes only a line that changed, one line per pass of the loop. Text sent before the LCD is set up shows once it is. An LCD that stops answering is set up again after 2 s and shows its text again. The backpack's pins are P0 RS, P1 RW, P2 E, P3 backlight and P4 to P7 D4 to D7, the common wiring.
+
+Most backpacks pull SDA and SCL up to the LCD's 5 V supply. On a 3.3 V board (all but the Uno) put a level shifter such as a BSS138 module between them, or remove the backpack's pull-ups and let the board's 3.3 V ones work.
+
+The set up and text are covered by the core tests and the virtual board with a simulated backpack that decodes the bytes into a 2x16 screen and checks the datasheet's waits. A real LCD is unproven until it is tested on hardware.
+
+## Tones
+
+A buzzer on a pin in PWM mode (`pin.mode` `pwm` first):
+
+- `{"cmd":"pin.tone","pin":5,"hz":440,"ms":200}`: hz 31 to 20000, ms 1 to 60000. `"hz":0` stops it.
+- `{"cmd":"pin.melody","pin":5,"notes":"523:150,0:50,659:150,784:300"}`: up to 64 `hz:ms` notes, each up to 10 s, hz 0 a rest. A melody is the one value longer than a field after a raw IR code and an update chunk.
+
+Both ack at once and play in the loop: the core times every note on one timeline and starts each on the board. One plays at a time, so a new one stops the one before. Changing the pin's mode, or a `pwm.write` to it, stops it, and the pin is left low and reads 0.
+
+| Board | How | What it shares |
+| --- | --- | --- |
+| ESP32, S3 | LEDC, on a timer of the tone's own | nothing (see below) |
+| ESP8266 | `tone()`, the core's waveform generator | nothing |
+| Pico W | `tone()`, a PIO state machine | a PIO state machine, which the LED strip and the radio use too |
+| Uno | Timer2 in CTC mode, its interrupt toggling the pin | Timer2: PWM on 3 and 11, and the IR carrier on pin 3 |
+
+On the ESP32 and S3, `ledcAttach` puts every pin with the same frequency and resolution on one LEDC timer, and `ledcWriteTone` retunes the pin's timer, so a tone through it would retune every other PWM pin with it. The board attaches the tone pin again at the tone's frequency and 10 bits, which no PWM (8 bits) or servo (14 bits) pin shares, so it gets a timer of its own, and puts it back on the PWM timer when the tone stops. The S3 has 4 timers and 8 channels; PWM, servos and a tone take 3 timers. `no timer is free for a tone` comes back when none is left.
+
+The Uno plays single tones only: `pin.melody` answers `this board plays single tones only`. Arduino's `tone()` would cost 730 bytes of flash and 19 of RAM, so the board drives Timer2 itself in 3 bytes of RAM. While a tone plays, PWM on 3 and 11 stops, so a tone is refused with `a tone takes the PWM of pins 3 and 11` while either is in PWM mode, and PWM on them is refused while a tone plays. An IR send stops a tone first.
+
+Whether a real buzzer sounds right on each board is unproven until it is tested on hardware. The timing and the commands are covered by the core tests, and the virtual board reports each tone as `sim.tone`.
 
 ## IR and RF
 
@@ -220,7 +278,9 @@ After the restart, describe reports `"image"`: the SHA-256 of the image the boar
 | Board | Sleep | Wake pin |
 | --- | --- | --- |
 | ESP32 | deep sleep, timer | an RTC GPIO (0, 2, 4, 12 to 15, 25 to 27, 32 to 39), `ext0` |
+| ESP32-S3 | deep sleep, timer | an RTC GPIO (0 to 21), `ext0` |
 | ESP8266 | deep sleep, at most about 3.5 hours at a time; GPIO16 must be wired to RST | none, RST only |
+| ESP-01 | the same, but GPIO16 is not brought out, so its timer cannot wake it without a wire soldered to the chip | none, RST only |
 | Pico W | the radio off and the board waiting, then a reset: its core has no timed deep sleep, so it saves less | any input pin |
 | Uno | none: it has no Wi-Fi to report on | |
 
@@ -228,8 +288,10 @@ How long a battery lasts on each board is unproven until it is measured.
 
 ## Check
 
-`./check.sh` runs the native core tests twice (once with the Uno's limits), builds and smoke-tests the virtual board (`host/host_board.cpp`, which the engine tests compile again from the same sources), and compiles the sketch for all four boards. A failed compile or a warning in the sketch's own files fails it. It needs the two pinned libraries above; SPI and Wire come with each core.
+`./check.sh` runs the native core tests twice (once with the Uno's limits), builds and smoke-tests the virtual board (`host/host_board.cpp`, which the engine tests compile again from the same sources), and compiles the sketch for all six builds: Uno, NodeMCU, ESP-01, Pico W, ESP32 and ESP32-S3. It fails when the Uno's globals reach 1100 bytes or the ESP-01 image outgrows its update room. A failed compile or a warning in the sketch's own files fails it. It needs the two pinned libraries above; SPI and Wire come with each core.
 
 The virtual board takes every type. Its I2C bus has a BME280 (the datasheet's example, 25.08 C and 1006.53 hPa), an SHT3x, an AHT20 and a BH1750 at their default addresses, and a DHT22 and a DS18B20 on any pin. `{"cmd":"sim.sensor","type":"sht3x","t":2150,"h":4000}` sets what a sensor reads, in hundredths (`t`, `h`, `lux`), and `"missing":true` takes it off its bus. `{"cmd":"sim.rx","which":"ir","raw":"9000,4500,..."}` hands the core one burst from a receiver, `{"cmd":"sim.leds"}` answers the strip's level and first 8 LEDs, and IR sends other than NEC are reported as `sim.irraw`. An update is written to memory, and a restart (after `ota.end`, or after a deep sleep, which `--minute-ms` shortens) starts the board again from boot with its settings, reporting the updated image's SHA-256. `--key` sets its update key.
+
+Its I2C bus also has a 16x2 LCD backpack at 0x27 (`host/fake_lcd.h`, which the core tests use too). `{"cmd":"sim.lcd"}` answers what it shows, as `{"event":"sim.lcd","ready":true,"light":true,"l1":"...","l2":"...","tooSoon":0}` with any LCD code outside printable ASCII as `\u00XX`. `ready` is true once the 4-bit set up came in order with the datasheet's waits, and `tooSoon` counts commands sent while a clear was still running. `"address"` moves it, `"missing":true` takes it off the bus and `"power":true` starts it again blank. Every tone is reported as `{"event":"sim.tone","pin":5,"hz":440}`, hz 0 when it stops.
 
 The virtual board takes either NFC type. `{"cmd":"sim.nfc","uid":"04a1b2c3d4e5f6","ms":500}` holds a tag on its reader for 500 ms, or for one read without `ms`, and the board reports it through the same debounce as a real reader. It answers an error when no reader is attached.
