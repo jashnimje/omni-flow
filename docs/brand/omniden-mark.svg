@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+<title>Den door</title>
+<rect width="1024" height="1024" rx="232" fill="#1A1C1F"/>
+<path d="M196 488 L512 232 L828 488" fill="none" stroke="#F3F4F1" stroke-width="68" stroke-linejoin="round" stroke-linecap="round"/><path d="M292 410 V784 H732 V410" fill="none" stroke="#F3F4F1" stroke-width="68" stroke-linejoin="round"/><path d="M432 750 V580 A80.0 80.0 0 0 1 592 580 V750 Z" fill="#4FE0C9"/>
+</svg>
