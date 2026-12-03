@@ -19,12 +19,31 @@
 //   RC522 on the hardware SPI bus, driven register by register, and (not on
 //   the Uno) a PN532 on the default I2C bus, asked with InListPassiveTarget
 //   without blocking the loop.
+//
+//   Sensors: a DHT22 and a DS18B20 (1-Wire) on one data pin each, timed
+//   here; on the Wi-Fi boards also a BME280, SHT3x, AHT20 and BH1750 on the
+//   I2C bus. Their protocols and maths are in omni_core.cpp.
+//   WS2812 strips through the pinned LED strip library, and IR and 433 MHz receivers,
+//   whose bursts are timed by a pin interrupt (Wi-Fi boards only).
+//
+//   Wireless updates (Wi-Fi boards): the image comes in over the board's own
+//   UDP port, signed with the key set over USB, into the core's updater
+//   (ESP32 and ESP8266: the second app slot; Pico W: LittleFS, which needs
+//   the 1 MB filesystem flash layout). Deep sleep for battery boards.
 #include <EEPROM.h>
 #include <SPI.h>
 
 #include "omni_core.h"
-#if OMNI_HAS_PN532
+#if OMNI_HAS_I2C
 #include <Wire.h>
+#endif
+#if OMNI_HAS_LEDS
+#include <Adafruit_NeoPixel.h>
+#endif
+#if OMNI_HAS_UPDATE && defined(ARDUINO_ARCH_ESP32)
+#include <Update.h>
+#elif OMNI_HAS_UPDATE
+#include <Updater.h>
 #endif
 
 #if defined(ARDUINO_ARCH_ESP32) && defined(CONFIG_IDF_TARGET_ESP32)
@@ -35,6 +54,9 @@
 #include <esp32-hal-periman.h>
 #include <esp32-hal-rmt.h>
 #include <esp_mac.h>
+#include <esp_ota_ops.h>
+#include <esp_random.h>
+#include <esp_sleep.h>
 #include <lwip/sockets.h>
 #define OMNI_BOARD omni::BOARD_ESP32
 #define OMNI_FW "omniflow-node/2 esp32"
@@ -75,9 +97,11 @@ using omni::Mode;
 static const uint16_t UDP_PORT = 38950;
 static const uint16_t HELLO_PORT = 38951;
 static const unsigned long HELLO_EVERY_MS = 30000;
-static const uint32_t SETTINGS_MAGIC = 0x4F4D4E34;  // "OMN4"
+static const uint32_t SETTINGS_MAGIC = 0x4F4D4E35;  // "OMN5"
 // The older layouts end earlier, so the fields they lack are padding (zero)
-// or bytes never written: version 2 had no rfPin, version 3 no NFC reader.
+// or bytes never written: version 2 had no rfPin, version 3 no NFC reader,
+// version 4 no parts, key or sleep.
+static const uint32_t SETTINGS_MAGIC_V4 = 0x4F4D4E34;
 static const uint32_t SETTINGS_MAGIC_V3 = 0x4F4D4E33;
 static const uint32_t SETTINGS_MAGIC_V2 = 0x4F4D4E32;
 
@@ -95,17 +119,26 @@ static void loadSettings() {
   EEPROM.begin(sizeof(settings));
 #endif
   EEPROM.get(0, settings);
-  if (settings.magic == SETTINGS_MAGIC_V2 || settings.magic == SETTINGS_MAGIC_V3) {
-    if (settings.magic == SETTINGS_MAGIC_V2) settings.periph.rfPin = -1;
+  uint32_t magic = settings.magic;
+  if (magic == SETTINGS_MAGIC_V2 || magic == SETTINGS_MAGIC_V3 || magic == SETTINGS_MAGIC_V4) {
+    omni::Periphs kept = omni::noPeriphs();
+    kept.irPin = settings.periph.irPin;
+    if (magic != SETTINGS_MAGIC_V2) kept.rfPin = settings.periph.rfPin;
+    if (magic == SETTINGS_MAGIC_V4) {
+      kept.nfc = settings.periph.nfc;
+      kept.nfcSs = settings.periph.nfcSs;
+      kept.nfcRst = settings.periph.nfcRst;
+    }
+    // Everything after the version 4 fields was never written.
+    size_t keep = offsetof(omni::Settings, periph);
+    memset((uint8_t*)&settings + keep, 0, sizeof(settings) - keep);
+    settings.periph = kept;
     settings.magic = SETTINGS_MAGIC;
-    settings.periph.nfc = omni::PERIPH_NONE;
-    settings.periph.nfcSs = -1;
-    settings.periph.nfcRst = -1;
     saveSettings();
-  } else if (settings.magic != SETTINGS_MAGIC) {
+  } else if (magic != SETTINGS_MAGIC) {
     memset(&settings, 0, sizeof(settings));
     settings.magic = SETTINGS_MAGIC;
-    settings.periph = {-1, -1, omni::PERIPH_NONE, -1, -1};
+    settings.periph = omni::noPeriphs();
   }
   omni::sanitizeSettings(settings, OMNI_BOARD);
 }
@@ -164,6 +197,21 @@ static void transmitIr(int pin, uint32_t bits) {
     frame[i] = rmtSymbol(mark, space);
   }
   rmtWrite(pin, frame, omni::NEC_PULSES, 200);
+}
+
+// Raw marks and spaces on a carrier of khz. One RMT symbol holds a mark and
+// the space after it, each up to 32767 ticks.
+static void transmitIrRaw(int pin, const uint16_t* us, int count, uint16_t khz) {
+  if (!rmtOn(irRmtPin, pin)) return;
+  if (!rmtSetCarrier(pin, true, false, (uint32_t)khz * 1000, 0.33f)) return;
+  static rmt_data_t frame[(omni::IR_RAW_MAX + 1) / 2];
+  int n = 0;
+  for (int i = 0; i < count && n < (int)(sizeof(frame) / sizeof(frame[0])); i += 2) {
+    uint16_t mark = us[i] > 32767 ? 32767 : us[i];
+    uint16_t space = i + 1 < count ? (us[i + 1] > 32767 ? 32767 : us[i + 1]) : 0;
+    frame[n++] = rmtSymbol(mark, space);
+  }
+  rmtWrite(pin, frame, n, 1000);
 }
 
 static void transmitRf(int pin, const omni::RfProtocol& protocol, uint32_t code, uint8_t bits, uint8_t repeat) {
@@ -237,11 +285,12 @@ static const uint8_t TIMER2_TOP = F_CPU / 2 / omni::IR_CARRIER_HZ;  // 210: 38.1
 
 class Pulses {
  public:
-  Pulses(int pin, bool ir) : pin_(pin) {
+  Pulses(int pin, bool ir, uint32_t carrierHz = omni::IR_CARRIER_HZ) : pin_(pin) {
     digitalWrite(pin, LOW);
     pinMode(pin, OUTPUT);
     perUs_ = Clock::perUs();
 #if defined(ARDUINO_ARCH_AVR)
+    (void)carrierHz;  // NEC only, at 38 kHz
     timer2_ = ir && pin == 3;
     if (timer2_) {
       savedA_ = TCCR2A;
@@ -261,7 +310,8 @@ class Pulses {
     // One carrier period in cycles: 80 MHz / 2105 = 38.005 kHz on an ESP8266
     // (160 MHz / 4211 = 37.996 kHz), 200 MHz / 5263 = 38.001 kHz on a Pico W
     // (133 MHz / 3500 = 38.000 kHz).
-    period_ = (perUs_ * 1000000UL + omni::IR_CARRIER_HZ / 2) / omni::IR_CARRIER_HZ;
+    hz_ = carrierHz;
+    period_ = (perUs_ * 1000000UL + hz_ / 2) / hz_;
 #endif
     at_ = Clock::now();
   }
@@ -291,7 +341,7 @@ class Pulses {
 #else
     Ticks high = period_ / 3;
     Ticks edge = at_;
-    for (uint32_t n = ((uint32_t)us * omni::IR_CARRIER_HZ + 500000UL) / 1000000UL; n; n--) {
+    for (uint32_t n = ((uint32_t)us * hz_ + 500000UL) / 1000000UL; n; n--) {
       write(true);
       edge += high;
       Clock::waitUntil(edge);
@@ -337,6 +387,7 @@ class Pulses {
   uint8_t mask_;
 #else
   Ticks period_;
+  uint32_t hz_;
 #endif
 };
 
@@ -349,6 +400,16 @@ static void transmitIr(int pin, uint32_t bits) {
     tx.level(false, space);
   }
 }
+
+#if OMNI_HAS_RX
+static void transmitIrRaw(int pin, const uint16_t* us, int count, uint16_t khz) {
+  Pulses tx(pin, true, (uint32_t)khz * 1000);
+  for (int i = 0; i < count; i += 2) {
+    tx.carrier(us[i]);
+    if (i + 1 < count) tx.level(false, us[i + 1]);
+  }
+}
+#endif
 
 static void transmitRf(int pin, const omni::RfProtocol& protocol, uint32_t code, uint8_t bits, uint8_t repeat) {
   Pulses tx(pin, false);
@@ -514,22 +575,12 @@ class Rc522 : public omni::NfcTransceiver {
 // check per call at most every 5 ms, so a slow reply never stalls the loop.
 class Pn532 {
  public:
+  // The I2C bus is started and stopped with the other I2C parts (i2cBus).
   void begin() {
-    Wire.begin();
-    Wire.setClock(100000);
     state_ = OFF;
     tried_ = millis() - RETRY_MS;
   }
-  void end() {
-#if defined(ARDUINO_ARCH_ESP8266)
-    // The ESP8266's Wire has no end(); its I2C is bit-banged on plain pins.
-    pinMode(SDA, INPUT);
-    pinMode(SCL, INPUT);
-#else
-    Wire.end();
-#endif
-    state_ = OFF;
-  }
+  void end() { state_ = OFF; }
   int poll(uint8_t* uid) {
     unsigned long now = millis();
     if (state_ == OFF) {
@@ -657,6 +708,286 @@ static int pollNfc(uint8_t* uid) {
   return 0;
 }
 
+// ---------------------------------------------------------------- I2C bus
+
+#if OMNI_HAS_I2C
+// One bus for the PN532 and the I2C sensors, at 100 kHz, which they all take.
+static bool i2cOn = false;
+
+static void i2cBus(bool on) {
+  if (on == i2cOn) return;
+  i2cOn = on;
+  if (on) {
+    Wire.begin();
+    Wire.setClock(100000);
+    return;
+  }
+#if defined(ARDUINO_ARCH_ESP8266)
+  // The ESP8266's Wire has no end(); its I2C is bit-banged on plain pins.
+  pinMode(SDA, INPUT);
+  pinMode(SCL, INPUT);
+#else
+  Wire.end();
+#endif
+}
+
+static bool i2cWrite(uint8_t address, const uint8_t* data, int len) {
+  if (!i2cOn) return false;
+  Wire.beginTransmission(address);
+  if (len) Wire.write(data, (size_t)len);
+  return Wire.endTransmission() == 0;
+}
+
+static bool i2cRead(uint8_t address, uint8_t* data, int len) {
+  if (!i2cOn || (int)Wire.requestFrom(address, (size_t)len, true) != len) return false;
+  for (int i = 0; i < len; i++) data[i] = (uint8_t)Wire.read();
+  return true;
+}
+#endif
+
+// ---------------------------------------------------------------- DHT22 and 1-Wire
+
+// Both are one data pin with a pull-up (4.7 kOhm for 1-Wire; the DHT22
+// module has its own): the board pulls the line low as an output and lets it
+// go as an input.
+static void lineLow(int pin) {
+  digitalWrite(pin, LOW);
+  pinMode(pin, OUTPUT);
+}
+
+static void lineRelease(int pin) { pinMode(pin, INPUT_PULLUP); }
+
+// Counts loop passes while the pin stays at level, up to limit. The DHT22's
+// bits are told apart by comparing two of these counts, so no timer is needed
+// while interrupts are off.
+static uint32_t levelFor(int pin, int level, uint32_t limit) {
+  uint32_t n = 0;
+  while (digitalRead(pin) == level) {
+    if (++n >= limit) return 0;
+  }
+  return n;
+}
+
+// A DHT22 read: 1.1 ms low to start, then the part answers 80 us low and
+// 80 us high, then 40 bits, each 50 us low then 26 us high for 0 or 70 us
+// for 1 (AM2302 datasheet).
+static bool readDht(int pin, uint8_t b[5]) {
+  const uint32_t limit = microsecondsToClockCycles(1000) / 4;  // well over 1 ms of passes
+  lineLow(pin);
+  delayMicroseconds(1100);
+  memset(b, 0, 5);
+  noInterrupts();
+  lineRelease(pin);
+  delayMicroseconds(40);
+  bool ok = levelFor(pin, LOW, limit) && levelFor(pin, HIGH, limit);
+  for (int i = 0; ok && i < 40; i++) {
+    uint32_t low = levelFor(pin, LOW, limit);
+    uint32_t high = levelFor(pin, HIGH, limit);
+    ok = low && high;
+    if (high > low) b[i / 8] |= (uint8_t)(0x80 >> (i % 8));
+  }
+  interrupts();
+  return ok;
+}
+
+// 1-Wire with its standard timings: reset 480 us, slots of 60 to 70 us.
+static bool oneWireReset(int pin) {
+  lineLow(pin);
+  delayMicroseconds(480);
+  noInterrupts();
+  lineRelease(pin);
+  delayMicroseconds(70);
+  bool present = digitalRead(pin) == LOW;
+  interrupts();
+  delayMicroseconds(410);
+  return present;
+}
+
+static void oneWireWrite(int pin, uint8_t value) {
+  for (int i = 0; i < 8; i++) {
+    bool one = (value >> i) & 1;
+    noInterrupts();
+    lineLow(pin);
+    delayMicroseconds(one ? 6 : 60);
+    lineRelease(pin);
+    interrupts();
+    delayMicroseconds(one ? 64 : 10);
+  }
+}
+
+static uint8_t oneWireRead(int pin) {
+  uint8_t value = 0;
+  for (int i = 0; i < 8; i++) {
+    noInterrupts();
+    lineLow(pin);
+    delayMicroseconds(6);
+    lineRelease(pin);
+    delayMicroseconds(9);
+    if (digitalRead(pin)) value |= (uint8_t)(1 << i);
+    interrupts();
+    delayMicroseconds(55);
+  }
+  return value;
+}
+
+// ---------------------------------------------------------------- LED strips
+
+#if OMNI_HAS_LEDS
+// The colours set, kept apart from the strip, so brightness only scales
+// what is shown and never loses a colour (the library's setBrightness does).
+static Adafruit_NeoPixel strip(0, -1, NEO_GRB + NEO_KHZ800);
+static uint8_t ledColours[omni::LED_MAX * 3];
+static int8_t stripPin = -1;
+
+static void setStrip(int pin, int count) {
+  if (stripPin >= 0 && (pin != stripPin || count != (int)strip.numPixels())) {
+    strip.clear();
+    strip.show();
+    pinMode(stripPin, INPUT);
+    stripPin = -1;
+  }
+  if (pin < 0 || stripPin >= 0) return;
+  strip.updateLength((uint16_t)count);
+  strip.setPin((int16_t)pin);
+  strip.begin();
+  stripPin = (int8_t)pin;
+}
+
+static void ledSet(int i, uint8_t r, uint8_t g, uint8_t b) {
+  if (i < 0 || i >= (int)strip.numPixels()) return;
+  ledColours[3 * i] = r, ledColours[3 * i + 1] = g, ledColours[3 * i + 2] = b;
+}
+
+static void ledShow(uint8_t level) {
+  if (stripPin < 0) return;
+  for (uint16_t i = 0; i < strip.numPixels(); i++) {
+    const uint8_t* c = ledColours + 3 * i;
+    strip.setPixelColor(i, (uint8_t)(c[0] * level / 255), (uint8_t)(c[1] * level / 255), (uint8_t)(c[2] * level / 255));
+  }
+  strip.show();
+}
+#endif
+
+// ---------------------------------------------------------------- IR and RF receivers
+
+#if OMNI_HAS_RX
+#if defined(ARDUINO_ARCH_ESP32)
+#define OMNI_ISR ARDUINO_ISR_ATTR
+#elif defined(ARDUINO_ARCH_ESP8266)
+#define OMNI_ISR IRAM_ATTR
+#else
+#define OMNI_ISR
+#endif
+
+// A pin interrupt times every edge. An IR receiver module's output is low
+// during a mark, and a burst ends after 10 ms with no edge. A 433 MHz
+// receiver's output is high during a pulse, and a burst ends at a low longer
+// than RF_GAP_US, the sync of every protocol, which is kept as its last
+// value. Each holds one finished burst until the core takes it. (Static
+// members, because the sketch builder declares free functions above the
+// struct they take.)
+struct Capture {
+  volatile uint16_t us[omni::IR_RAW_MAX + 2];
+  volatile int n;  // 0 waiting, -1 started with nothing timed yet
+  volatile bool ready;
+  volatile bool overflow;
+  volatile uint32_t last;
+  int8_t pin;
+  int max;
+
+  static Capture ir;
+  static Capture rf;
+
+  static void OMNI_ISR irEdge() {
+    Capture& c = ir;
+    uint32_t now = micros();
+    uint32_t d = now - c.last;
+    c.last = now;
+    if (c.ready) return;
+    if (c.n != 0 && d > 10000) {
+      c.ready = c.n > 0;  // the burst before is over; this edge is lost
+      if (!c.ready) c.n = 0;
+      return;
+    }
+    bool mark = digitalRead(c.pin) == LOW;  // the level after this edge
+    if (c.n == 0) {
+      if (mark) c.n = -1;  // a burst starts with a mark
+      return;
+    }
+    int at = c.n < 0 ? 0 : c.n;
+    if (at >= c.max) {
+      c.overflow = true;
+      return;
+    }
+    c.us[at] = d > 65535 ? 65535 : (uint16_t)d;
+    c.n = at + 1;
+  }
+
+  static void OMNI_ISR rfEdge() {
+    Capture& c = rf;
+    uint32_t now = micros();
+    uint32_t d = now - c.last;
+    c.last = now;
+    if (c.ready) return;
+    bool high = digitalRead(c.pin) == HIGH;  // the level after this edge
+    int n = c.n;
+    if (high && d > omni::RF_GAP_US) {
+      // A long low ends the burst as its sync, and starts the next one.
+      if (n > 0 && n < c.max && n % 2 == 1) {
+        c.us[n] = d > 65535 ? 65535 : (uint16_t)d;
+        c.n = n + 1;
+        c.ready = true;
+        return;
+      }
+      c.n = -1;
+      return;
+    }
+    if (n == 0) return;  // waiting for the first long low
+    int at = n < 0 ? 0 : n;
+    if (at >= c.max - 1) {
+      c.n = 0;  // longer than any code: wait for the next long low
+      return;
+    }
+    c.us[at] = (uint16_t)d;
+    c.n = at + 1;
+  }
+
+  void start(int at, void (*isr)()) {
+    if (pin == at) return;
+    if (pin >= 0) detachInterrupt(digitalPinToInterrupt(pin));
+    n = 0;
+    ready = false;
+    overflow = false;
+    pin = (int8_t)at;
+    if (at < 0) return;
+    pinMode(at, INPUT);
+    last = micros();
+    attachInterrupt(digitalPinToInterrupt(at), isr, CHANGE);
+  }
+
+  static int take(omni::Rx which, uint16_t* out, int room) {
+    Capture& c = which == omni::RX_IR ? ir : rf;
+    if (c.pin < 0) return 0;
+    noInterrupts();
+    // An IR burst is over once 10 ms pass with no edge.
+    if (which == omni::RX_IR && !c.ready && c.n > 0 && micros() - c.last > 10000) c.ready = true;
+    int count = 0;
+    if (c.ready) {
+      count = c.overflow || c.n > room ? 0 : c.n;
+      for (int i = 0; i < count; i++) out[i] = c.us[i];
+      c.n = 0;
+      c.overflow = false;
+      c.ready = false;
+    }
+    interrupts();
+    return count;
+  }
+};
+
+Capture Capture::ir = {{0}, 0, false, false, 0, -1, omni::IR_RAW_MAX};
+Capture Capture::rf = {{0}, 0, false, false, 0, -1, 2 * 32 + 2};
+#endif
+
 // ---------------------------------------------------------------- pins
 
 // Sets the output latch while the pin is still an input, so an output starts
@@ -735,6 +1066,54 @@ class BoardHal : public omni::Hal {
   }
   void startNfc(uint8_t type, int ss, int rst) override { ::startNfc(type, ss, rst); }
   int pollNfc(uint8_t* uid) override { return ::pollNfc(uid); }
+#if OMNI_HAS_I2C || OMNI_HAS_LEDS || OMNI_HAS_RX
+  void applyPeriphs(const omni::Periphs& p) override {
+    const omni::Part* strip = 0;
+    const omni::Part* ir = 0;
+    const omni::Part* rf = 0;
+    bool i2c = p.nfc == omni::PERIPH_NFC_PN532;
+    for (int i = 0; i < omni::MAX_PARTS; i++) {
+      const omni::Part& part = p.parts[i];
+      if (omni::onI2c((omni::PeriphType)part.type)) i2c = true;
+      if (part.type == omni::PERIPH_WS2812) strip = &part;
+      if (part.type == omni::PERIPH_IR_RX) ir = &part;
+      if (part.type == omni::PERIPH_RF_RX) rf = &part;
+    }
+#if OMNI_HAS_I2C
+    ::i2cBus(i2c);
+#endif
+#if OMNI_HAS_LEDS
+    setStrip(strip ? strip->pin : -1, strip ? strip->arg : 0);
+#endif
+#if OMNI_HAS_RX
+    Capture::ir.start(ir ? ir->pin : -1, Capture::irEdge);
+    Capture::rf.start(rf ? rf->pin : -1, Capture::rfEdge);
+#endif
+    (void)strip;
+    (void)ir;
+    (void)rf;
+    (void)i2c;
+  }
+#endif
+#if OMNI_HAS_I2C
+  void i2cBus(bool on) override { ::i2cBus(on); }
+  bool i2cWrite(uint8_t address, const uint8_t* data, int len) override { return ::i2cWrite(address, data, len); }
+  bool i2cRead(uint8_t address, uint8_t* data, int len) override { return ::i2cRead(address, data, len); }
+#endif
+  bool readDht(int pin, uint8_t bytes[5]) override { return ::readDht(pin, bytes); }
+  bool oneWireReset(int pin) override { return ::oneWireReset(pin); }
+  void oneWireWrite(int pin, uint8_t value) override { ::oneWireWrite(pin, value); }
+  uint8_t oneWireRead(int pin) override { return ::oneWireRead(pin); }
+#if OMNI_HAS_LEDS
+  void ledSet(int index, uint8_t r, uint8_t g, uint8_t b) override { ::ledSet(index, r, g, b); }
+  void ledShow(uint8_t level) override { ::ledShow(level); }
+#endif
+#if OMNI_HAS_RX
+  void sendIrRaw(const uint16_t* us, int count, uint16_t khz) override {
+    if (settings.periph.irPin >= 0) transmitIrRaw(settings.periph.irPin, us, count, khz);
+  }
+  int takeRx(omni::Rx which, uint16_t* us, int max) override { return Capture::take(which, us, max); }
+#endif
   unsigned long millis() override { return ::millis(); }
 
  private:
@@ -1007,7 +1386,8 @@ class EventOut : public omni::Out {
 
  private:
 #if OMNI_WIFI
-  char buf[160];
+  // A raw IR code is the longest event, up to 200 durations.
+  char buf[1400];
   size_t len = 0;
   bool overflow = false;
 #endif
@@ -1107,18 +1487,116 @@ class BoardSetupHal : public omni::SetupHal {
   int rssi() override { return (int)WiFi.RSSI(); }
   void nodeRenamed() override { netLink.renamed(); }
 #endif
+#if OMNI_HAS_UPDATE
+  // ESP32 and ESP8266 write the image to the app slot they are not running
+  // from; the Pico W stages it in LittleFS for its OTA loader, so it needs a
+  // filesystem as big as the image (the 1 MB filesystem flash layout).
+  bool updateBegin(uint32_t size) override { return Update.begin(size); }
+  bool updateWrite(const uint8_t* data, int len) override {
+    return Update.write(const_cast<uint8_t*>(data), (size_t)len) == (size_t)len;
+  }
+  bool updateFinish() override { return Update.end(); }
+  void updateAbort() override {
+#if defined(ARDUINO_ARCH_ESP32)
+    Update.abort();
+#else
+    // end(false) on an image that is not complete drops it. The core never
+    // writes the last chunk of an image that does not match.
+    if (!Update.isFinished()) Update.end(false);
+#endif
+  }
+  void restart() override {
+    Serial.flush();
+#if defined(ARDUINO_RASPBERRY_PI_PICO_W)
+    rp2040.reboot();
+#else
+    ESP.restart();
+#endif
+  }
+  uint32_t random32() override {
+#if defined(ARDUINO_ARCH_ESP32)
+    return esp_random();
+#elif defined(ARDUINO_ARCH_ESP8266)
+    return ESP.random();
+#else
+    return rp2040.hwrand32();
+#endif
+  }
+#endif
+#if OMNI_HAS_SLEEP
+  bool canWakeOn(int pin) override {
+#if defined(ARDUINO_ARCH_ESP32)
+    // Only the RTC GPIOs wake an ESP32 from deep sleep.
+    return esp_sleep_is_valid_wakeup_gpio((gpio_num_t)pin);
+#elif defined(ARDUINO_ARCH_ESP8266)
+    (void)pin;
+    return false;  // only RST wakes it, and its timer needs GPIO16 wired to RST
+#else
+    return omni::picoWCaps(pin) & omni::CAP_IN;
+#endif
+  }
+  void sleep(uint32_t seconds, int pin, int level) override {
+    Serial.flush();
+#if defined(ARDUINO_ARCH_ESP32)
+    esp_sleep_enable_timer_wakeup((uint64_t)seconds * 1000000ULL);
+    if (pin >= 0) esp_sleep_enable_ext0_wakeup((gpio_num_t)pin, level);
+    esp_deep_sleep_start();
+#elif defined(ARDUINO_ARCH_ESP8266)
+    (void)pin;
+    (void)level;
+    // The longest an ESP8266 can sleep is about 3.5 hours; it wakes then
+    // and sleeps again.
+    uint64_t us = (uint64_t)seconds * 1000000ULL;
+    if (us > ESP.deepSleepMax()) us = ESP.deepSleepMax();
+    ESP.deepSleep(us);
+#else
+    // The Pico W core has no deep sleep that wakes on a timer, so the radio
+    // goes off, the board waits, and then starts again from reset.
+    WiFi.disconnect();
+    WiFi.end();
+    unsigned long start = millis();
+    while (millis() - start < seconds * 1000UL) {
+      if (pin >= 0 && digitalRead(pin) == level) break;
+      delay(20);
+    }
+    rp2040.reboot();
+#endif
+  }
+#endif
 };
+
+#if OMNI_HAS_UPDATE
+// The SHA-256 of the first size bytes of the image the board runs, which
+// the host checks after an update.
+static void hashRunningImage(uint32_t size, uint8_t out[32]) {
+  omni::Sha256 sha;
+  static uint8_t buf[512];
+#if defined(ARDUINO_ARCH_ESP32)
+  const esp_partition_t* running = esp_ota_get_running_partition();
+  if (!running || size > running->size) return;
+#endif
+  for (uint32_t at = 0; at < size; at += sizeof(buf)) {
+    uint32_t n = size - at < sizeof(buf) ? size - at : sizeof(buf);
+#if defined(ARDUINO_ARCH_ESP32)
+    if (esp_partition_read(running, at, buf, n) != ESP_OK) return;
+#elif defined(ARDUINO_ARCH_ESP8266)
+    if (!ESP.flashRead(at, buf, n)) return;
+#else
+    memcpy(buf, (const uint8_t*)XIP_BASE + at, n);
+#endif
+    sha.add(buf, n);
+    yield();
+  }
+  sha.finish(out);
+}
+#endif
 
 static BoardSetupHal setupHal;
 static omni::Setup setupCommands(core, settings, setupHal, UDP_PORT);
 
 // ---------------------------------------------------------------- main loop
 
-#if defined(ARDUINO_ARCH_AVR)
-static char line[96];
-#else
-static char line[200];
-#endif
+static char line[omni::LINE_LIMIT];
 static size_t lineLen = 0;
 static bool lineTooLong = false;
 
@@ -1129,6 +1607,17 @@ void setup() {
   core.setNode(settings.node);
   core.setPeriphs(settings.periph);  // starts the NFC reader
   core.setExtension(&setupCommands);
+#if OMNI_HAS_UPDATE
+  if (settings.imageSize) {
+    uint8_t image[32];
+    memset(image, 0, sizeof(image));
+    hashRunningImage(settings.imageSize, image);
+    setupCommands.setImage(image);
+  }
+#endif
+#if OMNI_HAS_SLEEP
+  setupCommands.started(millis());
+#endif
   core.boot(serialOut);
   startWifi();
 }
@@ -1198,13 +1687,14 @@ static void serviceWifi() {
 #if !defined(ARDUINO_ARCH_ESP32)
   if (mdnsStarted) MDNS.update();
 #endif
-  char buf[sizeof(line)];
+  static char buf[sizeof(line)];
   UdpOut reply;
   int n = udp.receive(buf, sizeof(buf) - 1, reply.ip, reply.port);
   if (n > 0 && onSubnet(reply.ip)) {
     buf[n] = 0;
     while (n > 0 && (buf[n - 1] == '\n' || buf[n - 1] == '\r')) buf[--n] = 0;
-    if (core.handleLine(buf, reply)) addPeer(reply.ip, reply.port);
+    // With a key set, only a command signed with it, and newer than the last.
+    if (setupCommands.acceptWifi(buf, reply) && core.handleLine(buf, reply)) addPeer(reply.ip, reply.port);
   }
 }
 #endif

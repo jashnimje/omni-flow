@@ -1,7 +1,8 @@
 #!/bin/bash
 # Runs the native core tests, then compiles the sketch for every supported
-# board. Needs a C++ compiler and arduino-cli with the four cores installed
-# (see README.md). Build output goes to ~/.cache/omniflow/firmware.
+# board. Needs a C++ compiler and arduino-cli with the four cores and the two
+# libraries installed (see README.md). Build output goes to
+# ~/.cache/omniflow/firmware.
 set -euo pipefail
 cd "$(dirname "$0")"
 out="${HOME}/.cache/omniflow/firmware"
@@ -15,7 +16,7 @@ c++ "${flags[@]}" -DOMNI_SMALL -o "$out/core_test_small" host/core_test.cpp omni
 "$out/core_test_small"
 c++ "${flags[@]}" -o "$out/host_board" host/host_board.cpp omni_core.cpp
 # The virtual board keeps the firmware's line limit and records the password.
-long_line="$(printf 'x%.0s' {1..250})"
+long_line="$(printf 'x%.0s' {1..1100})"
 # It also reports RF sends, and an output can start high (an active-low relay).
 printf '%s\n' "$long_line" '{"cmd":"sim.set"}' \
   '{"cmd":"wifi.set","ssid":"net","password":"password1","id":1}' '{"cmd":"wifi.status","id":2}' \
@@ -42,9 +43,24 @@ grep -q '"periph":\[{"type":"nfc_rc522","pins":{"ss":8,"rst":9,"sck":13,"miso":1
 test "$(grep -c '"event":"nfc.scanned"' "$out/host_nfc.out")" = 2
 grep -q '{"node":"door","event":"nfc.scanned","uid":"04a1b2c3d4e5f6"}' "$out/host_nfc.out"
 grep -q '{"node":"door","event":"nfc.scanned","uid":"deadbeef"}' "$out/host_nfc.out"
+# A sensor reads 2 s after it is attached, an IR burst on the receiver is
+# decoded, and an LED strip takes a colour.
+{
+  printf '%s\n' '{"cmd":"periph.set","type":"sht3x","id":1}' '{"cmd":"sim.sensor","type":"sht3x","t":2150,"h":4000}' \
+    '{"cmd":"periph.set","type":"ir_rx","pins":{"rx":3}}' \
+    '{"cmd":"sim.rx","which":"ir","raw":"2400,600,1200,600,600,600,1200,600,600,600,1200,600,600,600,600,600,1200,600,600,600,600,600,600,600,600"}' \
+    '{"cmd":"periph.set","type":"ws2812","pins":{"data":5},"count":8}' '{"cmd":"led.fill","r":255,"g":0,"b":16}' \
+    '{"cmd":"sim.leds","id":9}'
+  sleep 2.5
+} | "$out/host_board" --node lab > "$out/host_parts.out"
+grep -q '{"node":"lab","event":"sensor","type":"sht3x","temperature":21.50,"humidity":40.00}' "$out/host_parts.out"
+grep -q '{"node":"lab","event":"ir.received","protocol":"SONY","code":149,"bits":12}' "$out/host_parts.out"
+grep -q '"event":"sim.leds","level":255,"pixels":"ff0010,ff0010,' "$out/host_parts.out"
 echo "host board checks passed"
 
-for fqbn in arduino:avr:uno esp8266:esp8266:nodemcuv2 rp2040:rp2040:rpipicow esp32:esp32:esp32; do
+# The Pico W build keeps 1 MB of flash for LittleFS, where a wireless update
+# is staged before its loader copies it in.
+for fqbn in arduino:avr:uno esp8266:esp8266:nodemcuv2 rp2040:rp2040:rpipicow:flash=2097152_1048576 esp32:esp32:esp32; do
   echo "== $fqbn"
   build="$out/${fqbn//:/_}"
   log="$build.log"
