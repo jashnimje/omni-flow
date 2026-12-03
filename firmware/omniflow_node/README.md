@@ -13,7 +13,7 @@ arduino-cli config add board_manager.additional_urls https://espressif.github.io
 arduino-cli config add board_manager.additional_urls https://arduino.esp8266.com/stable/package_esp8266com_index.json
 arduino-cli config add board_manager.additional_urls https://github.com/earlephilhower/arduino-pico/releases/download/global/package_rp2040_index.json
 arduino-cli core update-index
-arduino-cli core install arduino:avr esp8266:esp8266 rp2040:rp2040 esp32:esp32
+arduino-cli core install arduino:avr@1.8.8 esp8266:esp8266@3.1.2 rp2040:rp2040@6.3.2 esp32:esp32@3.3.12
 arduino-cli lib install Servo@1.3.0 "Adafruit NeoPixel@1.15.6"
 ```
 
