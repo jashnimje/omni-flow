@@ -20,7 +20,11 @@ typedef SerialPortInfo = ({
 /// Every serial port: the boards on USB, and the Bluetooth serial boards
 /// this phone or computer is paired with. Tapping one opens the terminal.
 class SerialPortsPage extends ConsumerStatefulWidget {
-  const SerialPortsPage({super.key});
+  const SerialPortsPage({super.key, this.board});
+
+  /// The board this was opened for, from its page. With one board on USB
+  /// the terminal opens on its port straight away.
+  final String? board;
 
   @override
   ConsumerState<SerialPortsPage> createState() => _SerialPortsPageState();
@@ -29,6 +33,7 @@ class SerialPortsPage extends ConsumerStatefulWidget {
 class _SerialPortsPageState extends ConsumerState<SerialPortsPage> {
   List<SerialPortInfo>? _ports;
   String? _error;
+  var _openedForBoard = false;
 
   @override
   void initState() {
@@ -65,6 +70,11 @@ class _SerialPortsPageState extends ConsumerState<SerialPortsPage> {
             ),
       ];
     });
+    final usb = [...?_ports?.where((p) => p.kind != 'bluetooth')];
+    if (widget.board != null && !_openedForBoard && usb.length == 1) {
+      _openedForBoard = true;
+      await _open(usb.single);
+    }
   }
 
   Future<void> _open(SerialPortInfo p) async {
@@ -126,8 +136,11 @@ class _SerialPortsPageState extends ConsumerState<SerialPortsPage> {
       ),
       children: (context) => [
         Text(
-          'See what a board prints, and send it lines. A port open here is '
-          'the terminal\'s alone until you leave.',
+          widget.board == null
+              ? 'See what a board prints, and send it lines. A port open here '
+                    'is the terminal\'s alone until you leave.'
+              : 'Pick the port ${widget.board} is on. A port open here is the '
+                    'terminal\'s alone until you leave.',
           style: OmniText.captionOf(context),
         ),
         if (usb.isNotEmpty)

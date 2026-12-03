@@ -18,6 +18,21 @@ class TizenKey {
   final String key;
 }
 
+/// Text typed into the TV's on-screen keyboard field, any script.
+class TizenText {
+  const TizenText(this.text);
+
+  final String text;
+}
+
+/// Asks the TV for its installed apps.
+class TizenApps {
+  const TizenApps();
+}
+
+const tizenMaxText = 1000;
+final _tizenControl = RegExp(r'[\x00-\x1f\x7f]');
+
 class TizenLaunch {
   const TizenLaunch(this.appId, this.actionType);
 
@@ -62,6 +77,17 @@ class TizenProtocol implements TvProtocol {
   Object parse(Object? rendered) {
     if (rendered is! Map) {
       throw ArgumentError('a Tizen command renders to an object');
+    }
+    if (rendered['apps'] == true) return const TizenApps();
+    final text = rendered['text'];
+    if (text != null) {
+      if (text is! String ||
+          text.isEmpty ||
+          text.length > tizenMaxText ||
+          _tizenControl.hasMatch(text)) {
+        throw ArgumentError('typed text is 1 to $tizenMaxText characters');
+      }
+      return TizenText(text);
     }
     final launch = rendered['launch'];
     if (launch != null) {
@@ -149,6 +175,41 @@ class TizenProtocol implements TvProtocol {
           },
         });
         return ChannelReply({'sent': key});
+      case TizenText(:final text):
+        // samsungtvws `send_text`: the text goes base64 into the field the
+        // TV's keyboard has open, then the field is closed.
+        connection.socket.send({
+          'method': 'ms.remote.control',
+          'params': {
+            'Cmd': base64.encode(utf8.encode(text)),
+            'DataOfCmd': 'base64',
+            'TypeOfRemote': 'SendInputString',
+          },
+        });
+        connection.socket.send({
+          'method': 'ms.remote.control',
+          'params': {'TypeOfRemote': 'SendInputEnd'},
+        });
+        return ChannelReply({'typed': text.length});
+      case TizenApps():
+        final reply = connection.socket.next(
+          (m) => m['event'] == 'ed.installedApp.get',
+          timeout,
+        );
+        connection.socket.send({
+          'method': 'ms.channel.emit',
+          'params': {'event': 'ed.installedApp.get', 'to': 'host'},
+        });
+        final data = (await reply)['data'];
+        final list = data is Map ? data['data'] : null;
+        return ChannelReply({
+          'apps': [
+            if (list is List)
+              for (final a in list)
+                if (a is Map && a['appId'] is String)
+                  {'id': a['appId'], 'name': '${a['name'] ?? a['appId']}'},
+          ],
+        });
       case TizenLaunch(:final appId, :final actionType):
         connection.socket.send({
           'method': 'ms.channel.emit',

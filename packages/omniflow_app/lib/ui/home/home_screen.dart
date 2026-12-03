@@ -38,6 +38,8 @@ import 'home_hero.dart';
 import 'home_notices.dart';
 import 'mode_picker.dart' show ModeChip;
 import 'home_presence.dart';
+import 'security_chip.dart';
+import '../settings/security_page.dart' show securityProvider;
 import 'energy_card.dart' show HomeEnergySection;
 import '../add/add_page.dart' show openAddThing;
 import '../devices/weather_page.dart' show WeatherCard;
@@ -440,7 +442,8 @@ class OfflineRow extends ConsumerWidget {
   }
 }
 
-/// The house mode and where you are. Each chip opens what it names.
+/// The house mode, the security state and where you are. Each chip opens
+/// what it names, except Security, which arms and disarms in one tap.
 /// Offline devices have their own row at the bottom.
 class _StatusChips extends ConsumerWidget {
   const _StatusChips({
@@ -457,8 +460,10 @@ class _StatusChips extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final security = ref.watch(securityProvider).value;
     final chips = <Widget>[
       if (ref.watch(houseModeProvider).value != null) const ModeChip(),
+      if (security != null && security.sensors.isNotEmpty) const SecurityChip(),
       if (presence?.home case final bool home)
         OmniStatusChip(
           key: const ValueKey('chip-presence'),

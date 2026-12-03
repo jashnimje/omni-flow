@@ -47,21 +47,6 @@ void main() {
       expect(_key('settings-appearance'), findsOneWidget);
       expect(_key('settings-alerts'), findsOneWidget);
       expect(_key('settings-background'), findsNothing);
-      await tester.scrollUntilVisible(
-        _key('settings-more'),
-        200,
-        scrollable: find.byType(Scrollable).first,
-      );
-      await tester.tap(
-        find
-            .descendant(
-              of: _key('settings-more'),
-              matching: find.byType(InkWell),
-            )
-            .first,
-      );
-      await tester.pumpAndSettle();
-      expect(_key('settings-variables'), findsOneWidget);
       for (final row in [
         'settings-tags',
         'settings-home-runs-on',
@@ -80,7 +65,6 @@ void main() {
         'Phone setup',
         'Permissions',
         'NFC tags',
-        'Hubs',
         'Home runs on',
       ]) {
         expect(titles, isNot(contains(gone)), reason: gone);

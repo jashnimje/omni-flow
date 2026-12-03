@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:args/command_runner.dart';
 
+import 'api_verb.dart';
 import 'omni_command_runner.dart';
 import 'one_shot.dart';
 
@@ -75,7 +76,7 @@ class ShareCommand extends Command<int> {
       'file.';
 }
 
-class _ShareVerb extends Command<int> {
+class _ShareVerb extends Command<int> with SendsApiCommand {
   _ShareVerb(
     this.name,
     this.description,
@@ -107,6 +108,7 @@ class _ShareVerb extends Command<int> {
   final String name;
   @override
   final String description;
+  @override
   final String apiCommand;
   final String _usage;
 

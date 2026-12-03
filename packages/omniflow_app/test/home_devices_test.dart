@@ -929,10 +929,13 @@ void main() {
         find.text('Steps on it fail while it is not answering'),
         findsOneWidget,
       );
-      expect(
-        find.byKey(const ValueKey('device-power-hall_bulb')),
-        findsNothing,
-      );
+      // The switch stays where it lives, greyed out, and does nothing.
+      final power = find.byKey(const ValueKey('device-power-hall_bulb'));
+      expect(power, findsOneWidget);
+      expect(tester.widget<OmniPowerButton>(power).onPressed, isNull);
+      await tester.tap(power, warnIfMissed: false);
+      await tester.pumpAndSettle();
+      expect(engine.callsOf('device.invoke'), isEmpty);
       await tapKey(tester, 'device-retry');
       expect(engine.callsOf('device.refresh').single.$2, {'id': 'hall_bulb'});
       await openSectionKey(tester, 'device-more-hall_bulb');
@@ -991,9 +994,7 @@ void main() {
   });
 
   group('7.1 Settings', () {
-    testWidgets('lists the home, this phone, agents and your data', (
-      tester,
-    ) async {
+    testWidgets('lists the home, this phone, and running it', (tester) async {
       await pump(tester, engine);
       await openTab(tester, 'Settings');
       expect(find.text('You are home'), findsOneWidget);
@@ -1001,7 +1002,7 @@ void main() {
       // Scenes are under Automations now, beside what they belong with.
       expect(find.text('1 scene'), findsNothing);
       expect(find.text('Phone setup'), findsOneWidget);
-      expect(find.text('Your data'), findsOneWidget);
+      expect(find.text('Running it'), findsOneWidget);
       expect(find.text('On · battery saver off for OmniFlow'), findsOneWidget);
       expect(find.text('1 automation'), findsOneWidget);
     });

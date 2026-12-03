@@ -28,6 +28,11 @@ Future<RuleStep?> editStep(
   DateStep() => dateForm(context, step),
   ForEachStep() => forEachForm(context, words, current: step, tokens: tokens),
   PublishStep() => publishForm(context, step, tokens),
+  UnknownStep(:final json) when isFadeStep(json) => fadeStepForm(
+    context,
+    words.things,
+    current: step,
+  ),
   _ => null,
 };
 

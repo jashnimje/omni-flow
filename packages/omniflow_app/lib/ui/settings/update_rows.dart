@@ -98,7 +98,7 @@ class _UpdateCheckRowState extends ConsumerState<UpdateCheckRow> {
     subtitle: 'Asking GitHub for the newest release',
   ),
   UpdateUpToDate(:final app, :final noRelease) => (
-    title: noRelease ? 'No release published yet' : 'Up to date',
+    title: noRelease ? 'You have the latest version' : 'Up to date',
     subtitle: noRelease
         ? 'Tap to check again'
         : 'OmniFlow ${app.build > 0 ? '${app.version} (build ${app.build})' : app.version} '

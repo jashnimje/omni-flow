@@ -96,6 +96,15 @@ typedef MqttPublisher = Future<void> Function({
   String? flowId,
 });
 
+/// Runs a fade step's node config (`{deviceId, brightness?, kelvin?,
+/// color?, minutes}`) for the automation [flowId]. [sleep] waits in the
+/// run's time and throws [RunCancelled] when the run is cancelled.
+typedef FadeRunner = Future<Map<String, Object?>> Function(
+  Map<String, Object?> fade, {
+  String? flowId,
+  required Future<void> Function(Duration wait) sleep,
+});
+
 /// Effects that know where each automation's home is, for sun windows.
 abstract interface class HomeSource {
   HomeLocation? homeOf(String flowId);
@@ -307,6 +316,7 @@ class FlowRunner {
     this.asks,
     this.onNode,
     this.mqtt,
+    this.fader,
   }) {
     for (final n in flow.nodes) {
       final type = builtInNodeTypes[n.type];
@@ -333,6 +343,9 @@ class FlowRunner {
 
   /// Sends publish steps. Without one a publish step fails.
   final MqttPublisher? mqtt;
+
+  /// Runs fade steps. Without one a fade step fails.
+  final FadeRunner? fader;
 
   /// Told as each node starts waiting and as it finishes, with its status:
   /// `waiting`, `ran`, `failed` or `skipped`.
@@ -959,6 +972,24 @@ class FlowRunner {
           flowId: flow.id,
         );
         return {...msg, 'result': sent};
+      case 'light_fade':
+        final light = _deviceOf(c['deviceId'], context);
+        if (run.dryRun) {
+          return {
+            ...msg,
+            'result': {'dryRun': true, ...c, 'deviceId': light},
+          };
+        }
+        final fade = fader;
+        if (fade == null) {
+          throw StateError('this engine cannot fade lights');
+        }
+        final result = await fade(
+          {...c, 'deviceId': light},
+          flowId: flow.id,
+          sleep: (wait) => clock.sleep(wait, run.token),
+        );
+        return {...msg, 'result': result};
       case 'notify' || 'speak':
         final payload = Map<String, Object?>.from(
           renderer.render({...c, 'type': node.type}, context) as Map,
@@ -1178,7 +1209,13 @@ const _valueSteps = {
 String? _ownLabel(NodeSpec node) => node.label == node.id ? null : node.label;
 
 /// The nodes that wait, which say so as they start.
-const _waitingTypes = {'delay', 'wait_until', 'wait_for_event', 'ask'};
+const _waitingTypes = {
+  'delay',
+  'wait_until',
+  'wait_for_event',
+  'ask',
+  'light_fade',
+};
 
 /// How a finished node went: a cancelled run or a closed gate skips it.
 String _statusOf(NodeTrace t) => t.error == 'cancelled'

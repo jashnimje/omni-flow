@@ -8,6 +8,8 @@ import '../devices/device_text.dart' show when;
 import 'home_data.dart';
 import 'logbook_page.dart';
 import 'suggestion_card.dart';
+import '../fun/your_home_page.dart' show YourHomePage;
+import '../shell/shell.dart';
 
 /// One line of Home's Activity: what happened, in plain words, and when.
 typedef HomeEvent = ({String words, DateTime at});
@@ -91,19 +93,29 @@ class HomeActivitySection extends ConsumerWidget {
           title: 'See everything',
           subtitle: 'The logbook: every change, run and arrival',
           chevron: true,
-          divider: false,
           onTap: () => Navigator.of(
             context,
           ).push(MaterialPageRoute<void>(builder: (_) => const LogbookPage())),
+        ),
+        OmniListRow(
+          key: const ValueKey('home-activity-week'),
+          icon: OmniIcons.automations,
+          title: 'Your week',
+          subtitle: 'What ran this week, and your achievements',
+          chevron: true,
+          divider: false,
+          onTap: () => Navigator.of(
+            context,
+          ).push(MaterialPageRoute<void>(builder: (_) => const YourHomePage())),
         ),
       ],
     );
   }
 }
 
-/// Home's Ideas for you: the automations the engine suggests from your
-/// habits, folded away until you want them. Nothing shows when there is
-/// none.
+/// Home's one line about Ideas for you: how many automations the engine
+/// suggests from your habits. The ideas themselves live in Automations,
+/// where it opens. Nothing shows when there is none.
 class HomeIdeasSection extends ConsumerWidget {
   const HomeIdeasSection({super.key});
 
@@ -111,18 +123,25 @@ class HomeIdeasSection extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final ideas = ref.watch(suggestionsProvider).value ?? const [];
     if (ideas.isEmpty) return const SizedBox.shrink();
-    return OmniDisclosure(
+    return OmniCard(
       key: const ValueKey('home-ideas'),
-      storageId: 'home-ideas',
-      icon: OmniIcons.autoAwesome,
-      title: 'Ideas for you',
-      summary: ideas.length == 1
-          ? '1 automation you could add'
-          : '${ideas.length} automations you could add',
-      children: const [
-        SizedBox(height: OmniSpace.sm),
-        SuggestionCard(),
-      ],
+      padding: const EdgeInsets.symmetric(
+        horizontal: OmniSpace.md,
+        vertical: OmniSpace.xs,
+      ),
+      child: OmniListRow(
+        key: const ValueKey('home-ideas-open'),
+        icon: OmniIcons.autoAwesome,
+        title: 'Ideas for you',
+        subtitle: ideas.length == 1
+            ? '1 automation you could add'
+            : '${ideas.length} automations you could add',
+        chevron: true,
+        divider: false,
+        onTap: () => ref
+            .read(shellControllerProvider)
+            .open(const ScreenLink(AppScreen.ideas)),
+      ),
     );
   }
 }

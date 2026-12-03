@@ -1,0 +1,73 @@
+{
+  "schemaVersion": 1,
+  "id": "kodi",
+  "name": "Kodi (JSON-RPC over HTTP)",
+  "category": "media",
+  "icon": "tv",
+  "transport": {
+    "type": "http",
+    "port": 8080,
+    "mediaServer": "kodi",
+    "flattenReply": "result",
+    "basicAuth": { "user": "username", "defaultUser": "kodi", "secret": "password" }
+  },
+  "discovery": [{ "method": "mdns", "service": "_xbmc-jsonrpc-h._tcp", "idTxt": "uuid" }],
+  "settings": [
+    { "key": "username", "label": "Kodi web server user name (kodi unless you changed it)", "help": "The user name of Kodi's web server. It is kodi unless you changed it.\nIn Kodi open Settings, Services, Control, and look under Allow remote control via HTTP." },
+    { "key": "password", "label": "Kodi web server password", "secret": true, "help": "The password of Kodi's web server. It stays on this phone.\nIn Kodi open Settings, Services, Control. Turn on Allow remote control via HTTP and set a password there." }
+  ],
+  "setup": ["configure:username?", "secret:password?"],
+  "statePoll": {
+    "intervalSeconds": 30,
+    "command": {
+      "method": "POST",
+      "path": "/jsonrpc",
+      "body": { "jsonrpc": "2.0", "id": 1, "method": "Application.GetProperties", "params": { "properties": ["volume", "muted"] } }
+    }
+  },
+  "reliability": { "timeoutMs": 3000, "retries": 1 },
+  "capabilities": [
+    {
+      "id": "remote",
+      "type": "dpad_remote",
+      "label": "Remote",
+      "params": { "value": { "type": "enum", "values": ["Up", "Down", "Left", "Right", "Select", "Back", "Home"] } },
+      "command": { "method": "POST", "path": "/jsonrpc", "body": { "jsonrpc": "2.0", "id": 1, "method": "Input.{{value}}" } }
+    },
+    {
+      "id": "press_key",
+      "type": "action",
+      "label": "Press a remote key",
+      "params": { "key": { "type": "enum", "values": ["Info", "ContextMenu", "ShowOSD", "ShowCodec"] } },
+      "command": { "method": "POST", "path": "/jsonrpc", "body": { "jsonrpc": "2.0", "id": 1, "method": "Input.{{key}}" } }
+    },
+    { "id": "home", "type": "action", "label": "Home", "command": { "method": "POST", "path": "/jsonrpc", "body": { "jsonrpc": "2.0", "id": 1, "method": "Input.Home" } } },
+    { "id": "back", "type": "action", "label": "Back", "command": { "method": "POST", "path": "/jsonrpc", "body": { "jsonrpc": "2.0", "id": 1, "method": "Input.Back" } } },
+    { "id": "play_pause", "type": "action", "label": "Play or pause", "command": { "method": "POST", "path": "/jsonrpc", "body": { "jsonrpc": "2.0", "id": 1, "method": "Input.ExecuteAction", "params": { "action": "playpause" } } } },
+    { "id": "stop", "type": "action", "label": "Stop", "command": { "method": "POST", "path": "/jsonrpc", "body": { "jsonrpc": "2.0", "id": 1, "method": "Input.ExecuteAction", "params": { "action": "stop" } } } },
+    {
+      "id": "volume",
+      "type": "level",
+      "label": "Volume",
+      "params": { "value": { "type": "number", "integer": true, "min": 0, "max": 100 } },
+      "command": { "method": "POST", "path": "/jsonrpc", "body": { "jsonrpc": "2.0", "id": 1, "method": "Application.SetVolume", "params": { "volume": "{{value}}" } } },
+      "stateJsonPath": "$.volume"
+    },
+    { "id": "volume_up", "type": "action", "label": "Volume up", "command": { "method": "POST", "path": "/jsonrpc", "body": { "jsonrpc": "2.0", "id": 1, "method": "Application.SetVolume", "params": { "volume": "increment" } } } },
+    { "id": "volume_down", "type": "action", "label": "Volume down", "command": { "method": "POST", "path": "/jsonrpc", "body": { "jsonrpc": "2.0", "id": 1, "method": "Application.SetVolume", "params": { "volume": "decrement" } } } },
+    {
+      "id": "mute",
+      "type": "toggle",
+      "label": "Mute",
+      "command": { "method": "POST", "path": "/jsonrpc", "body": { "jsonrpc": "2.0", "id": 1, "method": "Application.SetMute", "params": { "mute": "{{value}}" } } },
+      "stateJsonPath": "$.muted"
+    },
+    {
+      "id": "type_text",
+      "type": "action",
+      "label": "Type text into the box open on Kodi",
+      "params": { "text": { "type": "string", "pattern": "[^\\u0000]{1,500}" } },
+      "command": { "method": "POST", "path": "/jsonrpc", "body": { "jsonrpc": "2.0", "id": 1, "method": "Input.SendText", "params": { "text": "{{text}}", "done": true } } }
+    }
+  ]
+}

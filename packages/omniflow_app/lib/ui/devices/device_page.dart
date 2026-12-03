@@ -177,10 +177,26 @@ class DevicePage extends ConsumerWidget {
                     )
                   : null,
             )
+          // Not answering still shows where the control lives: the power
+          // button greyed out, with why it cannot be used.
+          : d.hasPower && !phone
+          ? OmniHeroCard(
+              key: ValueKey('device-hero-$id'),
+              title: 'Not answering',
+              subtitle:
+                  'It may be switched off at the wall, or on another Wi-Fi',
+              tone: HeroTone.problem,
+              trailing: OmniPowerButton(
+                key: ValueKey('device-power-$id'),
+                on: false,
+                label: '${d.name} power, not answering',
+                onPressed: null,
+              ),
+            )
           : null,
       children: (context) => [
         if (!d.online)
-          OfflineHelp(device: d)
+          OfflineHelp(device: d, withReason: !d.hasPower || phone)
         else ...[
           LightControls(device: d, modes: true),
           // Grouped by what each does, so a device with many (the phone)

@@ -1,0 +1,32 @@
+{
+  "schemaVersion": 1,
+  "id": "esphome_device",
+  "name": "ESPHome device (native API)",
+  "category": "microcontroller",
+  "icon": "cpu",
+  "transport": { "type": "esphome", "port": 6053 },
+  "discovery": [{ "method": "mdns", "service": "_esphomelib._tcp", "idTxt": "mac" }],
+  "settings": [
+    {
+      "key": "noiseKey",
+      "label": "Encryption key",
+      "secret": true,
+      "pattern": "[A-Za-z0-9+/]{43}=",
+      "patternWords": "the 44 character key under api: encryption: key: in the device configuration",
+      "help": "The key ESPHome uses to lock the connection, 44 letters, digits and symbols ending in =. It stays on this phone.\nIn the ESPHome dashboard open the device, then Edit, and copy the text after key: under api: and encryption:. Leave it empty for a device without encryption."
+    },
+    {
+      "key": "password",
+      "label": "API password, for older devices",
+      "secret": true,
+      "help": "Only for a device set up with a password under api: in its configuration, which newer ESPHome replaced with the encryption key. Leave it empty otherwise."
+    }
+  ],
+  "setup": ["secret:noiseKey?", "secret:password?"],
+  "statePush": {},
+  "statePoll": { "intervalSeconds": 60, "command": { "esphome": "states" } },
+  "reliability": { "timeoutMs": 5000, "retries": 0 },
+  "capabilities": [
+    { "id": "online", "type": "sensor", "label": "Connected", "values": [true, false], "stateJsonPath": "$.online" }
+  ]
+}

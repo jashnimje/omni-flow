@@ -335,23 +335,18 @@ void main() {
   });
 
   group('Plain words in Settings (report 21)', () {
-    testWidgets('More settings says what each row is, and its subtitles '
-        'wrap', (tester) async {
+    testWidgets('Settings says what each row is, and its subtitles wrap', (
+      tester,
+    ) async {
       await pumpScreen(tester, FakeEngine(), const SettingsScreen());
-      await _open(tester, 'settings-more');
+      await _open(tester, 'settings-connections');
       expect(find.text('Variables'), findsNothing);
-      expect(find.text('Boards on USB'), findsNothing);
+      expect(find.text('Message brokers'), findsNothing);
+      expect(find.text('Hubs'), findsNothing);
       expect(find.textContaining('firmware'), findsNothing);
-      expect(find.text('Saved values'), findsOneWidget);
-      expect(find.text('Plug in a board'), findsOneWidget);
       for (final subtitle in [
-        'Lights warm and dim at night, cool and bright at midday',
-        'Lights that look lived-in while nobody is home',
-        'What your plugs use, and the price of one kWh',
-        'What automations remember, such as whether you are away. To see, '
-            'change or clear',
-        'Set up a small board such as an ESP32 over a USB cable, or put the '
-            'OmniFlow program on it',
+        'Start automations from messages, and see topics',
+        'Let other services start automations',
       ]) {
         expect(
           _text(tester, subtitle).maxLines,
@@ -397,7 +392,8 @@ void main() {
     test('Home location and Scenes say where they really are', () {
       expect(place('Home location').section, 'Settings, Your home');
       expect(place('Scenes').section, 'Automations');
-      expect(place('Saved values').section, 'Settings, More settings');
+      expect(place('Saved values').section, 'Automations');
+      expect(place('Serial terminal').section, 'Make');
     });
 
     test('the words people use find them', () {

@@ -1,0 +1,100 @@
+{
+  "schemaVersion": 1,
+  "id": "wled",
+  "name": "WLED light strip (local JSON API)",
+  "category": "lighting",
+  "icon": "lightbulb",
+  "transport": { "type": "http", "port": 80 },
+  "discovery": [{ "method": "mdns", "service": "_wled._tcp", "idTxt": "mac" }],
+  "statePoll": {
+    "intervalSeconds": 30,
+    "command": { "path": "/json/state" },
+    "also": [
+      { "command": { "path": "/json/state" }, "jsonPath": "$.seg[0]", "keys": ["col", "fx", "sx", "ix", "pal"] }
+    ]
+  },
+  "reliability": { "timeoutMs": 2000, "retries": 1 },
+  "capabilities": [
+    {
+      "id": "power",
+      "type": "toggle",
+      "label": "Power",
+      "command": { "method": "POST", "path": "/json/state", "body": { "on": "{{value}}" } },
+      "stateJsonPath": "$.on"
+    },
+    {
+      "id": "brightness",
+      "type": "level",
+      "label": "Brightness (0 to 255)",
+      "params": { "value": { "type": "number", "integer": true, "min": 0, "max": 255, "clamp": true } },
+      "zeroTurnsOff": true,
+      "command": { "method": "POST", "path": "/json/state", "body": { "on": true, "bri": "{{value}}" } },
+      "stateJsonPath": "$.bri"
+    },
+    {
+      "id": "rgb",
+      "type": "color_rgb",
+      "label": "Colour of the first segment",
+      "params": {
+        "r": { "type": "number", "integer": true, "min": 0, "max": 255 },
+        "g": { "type": "number", "integer": true, "min": 0, "max": 255 },
+        "b": { "type": "number", "integer": true, "min": 0, "max": 255 }
+      },
+      "command": {
+        "method": "POST",
+        "path": "/json/state",
+        "body": { "on": true, "seg": [{ "id": 0, "col": [["{{r}}", "{{g}}", "{{b}}"]] }] }
+      },
+      "stateJsonPath": "$.col"
+    },
+    {
+      "id": "effect",
+      "type": "action",
+      "label": "Effect of the first segment, by number, with speed and intensity",
+      "params": {
+        "value": { "type": "number", "integer": true, "min": 0, "max": 255 },
+        "sx": { "type": "number", "integer": true, "min": 0, "max": 255, "optional": true },
+        "ix": { "type": "number", "integer": true, "min": 0, "max": 255, "optional": true }
+      },
+      "command": {
+        "method": "POST",
+        "path": "/json/state",
+        "body": { "on": true, "seg": [{ "id": 0, "fx": "{{value}}", "sx": "{{sx|-1}}", "ix": "{{ix|-1}}" }] }
+      },
+      "stateJsonPath": "$.fx"
+    },
+    {
+      "id": "palette",
+      "type": "action",
+      "label": "Colour palette of the first segment, by number",
+      "params": { "value": { "type": "number", "integer": true, "min": 0, "max": 255 } },
+      "command": { "method": "POST", "path": "/json/state", "body": { "seg": [{ "id": 0, "pal": "{{value}}" }] } },
+      "stateJsonPath": "$.pal"
+    },
+    {
+      "id": "preset",
+      "type": "action",
+      "label": "Preset, by number",
+      "params": { "value": { "type": "number", "integer": true, "min": 1, "max": 250 } },
+      "command": { "method": "POST", "path": "/json/state", "body": { "ps": "{{value}}" } },
+      "stateJsonPath": "$.ps"
+    },
+    {
+      "id": "segment",
+      "type": "action",
+      "label": "One segment: on or off, brightness, colour (RRGGBB) and effect",
+      "params": {
+        "id": { "type": "number", "integer": true, "min": 0, "max": 31 },
+        "on": { "type": "boolean", "optional": true },
+        "bri": { "type": "number", "integer": true, "min": 0, "max": 255, "optional": true },
+        "color": { "type": "string", "pattern": "[0-9A-Fa-f]{6}", "optional": true },
+        "fx": { "type": "number", "integer": true, "min": 0, "max": 255, "optional": true }
+      },
+      "command": {
+        "method": "POST",
+        "path": "/json/state",
+        "body": { "seg": [{ "id": "{{id}}", "on": "{{on|-1}}", "bri": "{{bri|-1}}", "col": ["{{color|-1}}"], "fx": "{{fx|-1}}" }] }
+      }
+    }
+  ]
+}

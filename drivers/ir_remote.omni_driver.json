@@ -1,0 +1,91 @@
+{
+  "schemaVersion": 1,
+  "id": "ir_remote",
+  "name": "IR remote (TV, set-top box or air conditioner)",
+  "category": "media",
+  "icon": "tv",
+  "transport": { "type": "ir" },
+  "settings": [
+    {
+      "key": "codeset",
+      "label": "Codes it sends",
+      "pattern": "(tv|stb|ac)\\.[a-z0-9_]+|learned\\.[a-z][a-z0-9_]*",
+      "patternWords": "a codeset such as tv.samsung or ac.lg, or learned.<board> for the buttons a board learned",
+      "help": "The brand's codes, from omni ir codesets. learned.<board> sends the buttons that board learned from the remote."
+    },
+    {
+      "key": "sender",
+      "label": "What sends them",
+      "pattern": "[a-z][a-z0-9_]*",
+      "patternWords": "phone, or the id of a phone or an OmniFlow board with an IR LED",
+      "help": "phone for this phone's IR blaster, or an OmniFlow board with an IR LED."
+    }
+  ],
+  "capabilities": [
+    { "id": "power", "type": "action", "label": "Power", "command": { "irKey": "power" } },
+    { "id": "power_on", "type": "action", "label": "Power on", "command": { "irKey": "power_on" } },
+    { "id": "power_off", "type": "action", "label": "Power off", "command": { "irKey": "power_off" } },
+    { "id": "input", "type": "action", "label": "Input", "command": { "irKey": "input" } },
+    { "id": "home", "type": "action", "label": "Home", "command": { "irKey": "home" } },
+    { "id": "menu", "type": "action", "label": "Menu", "command": { "irKey": "menu" } },
+    { "id": "up", "type": "action", "label": "Up", "command": { "irKey": "up" } },
+    { "id": "down", "type": "action", "label": "Down", "command": { "irKey": "down" } },
+    { "id": "left", "type": "action", "label": "Left", "command": { "irKey": "left" } },
+    { "id": "right", "type": "action", "label": "Right", "command": { "irKey": "right" } },
+    { "id": "ok", "type": "action", "label": "OK", "command": { "irKey": "ok" } },
+    { "id": "back", "type": "action", "label": "Back", "command": { "irKey": "back" } },
+    { "id": "exit", "type": "action", "label": "Exit", "command": { "irKey": "exit" } },
+    { "id": "info", "type": "action", "label": "Info", "command": { "irKey": "info" } },
+    { "id": "volume_up", "type": "action", "label": "Volume up", "command": { "irKey": "volume_up" } },
+    { "id": "volume_down", "type": "action", "label": "Volume down", "command": { "irKey": "volume_down" } },
+    { "id": "mute", "type": "action", "label": "Mute", "command": { "irKey": "mute" } },
+    { "id": "channel_up", "type": "action", "label": "Channel up", "command": { "irKey": "channel_up" } },
+    { "id": "channel_down", "type": "action", "label": "Channel down", "command": { "irKey": "channel_down" } },
+    {
+      "id": "channel_number",
+      "type": "text_command",
+      "label": "Go to channel",
+      "params": { "value": { "type": "string", "pattern": "[0-9]{1,4}" } },
+      "command": { "irDigits": "{{value}}" }
+    },
+    {
+      "id": "ac_state",
+      "type": "action",
+      "label": "Set the air conditioner",
+      "params": {
+        "power": { "type": "boolean", "optional": true },
+        "mode": { "type": "enum", "values": ["auto", "cool", "dry", "fan", "heat"], "optional": true },
+        "temperature": { "type": "number", "integer": true, "min": 16, "max": 30, "unit": "C", "optional": true },
+        "fan": { "type": "enum", "values": ["auto", "low", "medium", "high"], "optional": true },
+        "swing": { "type": "boolean", "optional": true }
+      },
+      "command": { "irAc": "state" }
+    },
+    { "id": "ac_power", "type": "toggle", "label": "Air conditioner on", "command": { "irAc": "power" }, "stateJsonPath": "$.ac_power" },
+    {
+      "id": "ac_mode",
+      "type": "text_command",
+      "label": "Mode",
+      "params": { "value": { "type": "enum", "values": ["auto", "cool", "dry", "fan", "heat"] } },
+      "command": { "irAc": "mode" },
+      "stateJsonPath": "$.ac_mode"
+    },
+    {
+      "id": "ac_temperature",
+      "type": "level",
+      "label": "Temperature",
+      "params": { "value": { "type": "number", "integer": true, "min": 16, "max": 30, "unit": "C" } },
+      "command": { "irAc": "temperature" },
+      "stateJsonPath": "$.ac_temperature"
+    },
+    {
+      "id": "ac_fan",
+      "type": "text_command",
+      "label": "Fan speed",
+      "params": { "value": { "type": "enum", "values": ["auto", "low", "medium", "high"] } },
+      "command": { "irAc": "fan" },
+      "stateJsonPath": "$.ac_fan"
+    },
+    { "id": "ac_swing", "type": "toggle", "label": "Swing", "command": { "irAc": "swing" }, "stateJsonPath": "$.ac_swing" }
+  ]
+}

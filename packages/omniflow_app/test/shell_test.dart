@@ -25,10 +25,22 @@ void main() {
 
   setUp(() => engine = FakeEngine());
 
-  testWidgets('four tabs, Home first, labels always shown, and no floating '
+  testWidgets('five tabs, Home first, labels always shown, and no floating '
       'button on Home', (tester) async {
     await pumpApp(tester, engine);
-    for (final label in ['Home', 'Automations', 'Devices', 'Settings']) {
+    expect(
+      tester
+          .widget<NavigationBar>(find.byKey(const ValueKey('shell-tabs')))
+          .destinations,
+      hasLength(5),
+    );
+    for (final label in [
+      'Home',
+      'Automations',
+      'Devices',
+      'Make',
+      'Settings',
+    ]) {
       expect(
         find.descendant(
           of: find.byKey(const ValueKey('shell-tabs')),
@@ -75,6 +87,9 @@ void main() {
     await openTab(tester, 'Devices');
     expect(find.byType(FloatingActionButton), findsNothing);
     expect(find.byKey(const ValueKey('devices-add')), findsOneWidget);
+    await openTab(tester, 'Make');
+    expect(find.byType(FloatingActionButton), findsNothing);
+    expect(find.byKey(const ValueKey('make-plug-in')), findsOneWidget);
     await openTab(tester, 'Settings');
     expect(find.byType(FloatingActionButton), findsNothing);
   });
@@ -285,6 +300,7 @@ void main() {
       TabLink(ShellTab.home),
       TabLink(ShellTab.automations),
       TabLink(ShellTab.devices),
+      TabLink(ShellTab.make),
       TabLink(ShellTab.settings),
       SearchLink(),
       AddLink(),

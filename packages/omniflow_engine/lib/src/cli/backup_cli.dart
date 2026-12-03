@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:args/command_runner.dart';
 
+import 'api_verb.dart';
 import 'omni_command_runner.dart';
 import 'one_shot.dart';
 
@@ -9,7 +10,10 @@ import 'one_shot.dart';
 /// [--folder PATH | --engine-folder]`: how often the automatic backup is
 /// written, how many are kept, and a folder on this computer each one is
 /// also written to. Sends `backup.auto.set`, as the app does.
-class BackupScheduleCommand extends Command<int> {
+class BackupScheduleCommand extends Command<int> with SendsApiCommand {
+  @override
+  String get apiCommand => 'backup.auto.set';
+
   BackupScheduleCommand() {
     argParser
       ..addOption(

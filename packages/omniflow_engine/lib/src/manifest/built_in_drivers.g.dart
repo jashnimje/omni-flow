@@ -211,6 +211,206 @@ const builtInDriverSources = <String, String>{
   ]
 }
 ''',
+  'android_tv_remote.omni_driver.json': r'''
+{
+  "schemaVersion": 1,
+  "id": "android_tv_remote",
+  "name": "Android TV or Google TV (remote, paired with the code on screen)",
+  "category": "media",
+  "icon": "tv",
+  "transport": { "type": "atvremote", "port": 6466 },
+  "discovery": [{ "method": "mdns", "service": "_androidtvremote2._tcp", "idInstance": true }],
+  "settings": [
+    { "key": "certSha256", "label": "The TV's identity (saved when you type the pairing code)", "secret": true, "help": "A fingerprint of the TV's key, saved when you pair, so another device cannot pretend to be the TV. You never type it: pair the TV and type the code it shows." },
+    { "key": "mac", "label": "MAC address, for Wake-on-LAN (optional)", "help": "The TV's hardware address, used to wake it from standby over Wi-Fi. Leave it empty if you do not need that.\nOn the TV open Settings, then About or Network, and look for MAC address or Wi-Fi MAC, six pairs like 3c:2e:ff:11:22:33." }
+  ],
+  "setup": ["pair", "configure:mac?"],
+  "statePoll": { "intervalSeconds": 30, "command": { "op": "state" } },
+  "reliability": { "timeoutMs": 5000, "retries": 0 },
+  "capabilities": [
+    { "id": "power_state", "type": "sensor", "label": "Power (on or off)", "stateJsonPath": "$.power", "values": ["on", "off"] },
+    { "id": "current_app", "type": "sensor", "label": "App on screen", "stateJsonPath": "$.app" },
+    { "id": "volume_level", "type": "sensor", "label": "Volume", "stateJsonPath": "$.volume", "unit": "%" },
+    { "id": "power", "type": "action", "label": "Power key", "command": { "op": "key", "key": "power" } },
+    { "id": "sleep", "type": "action", "label": "Sleep", "command": { "op": "key", "key": "sleep" } },
+    { "id": "wake", "type": "action", "label": "Wake", "command": { "op": "key", "key": "wakeup" } },
+    { "id": "remote", "type": "dpad_remote", "label": "Remote", "command": { "op": "key", "key": "{{value}}" } },
+    {
+      "id": "press_key",
+      "type": "action",
+      "label": "Press a remote key",
+      "highRisk": true,
+      "params": {
+        "key": { "type": "string", "pattern": "[a-z0-9_]{1,20}" },
+        "longPress": { "type": "boolean", "optional": true }
+      },
+      "command": { "op": "key", "key": "{{key}}", "longPress": "{{longPress|false}}" }
+    },
+    { "id": "volume_up", "type": "action", "label": "Volume up", "command": { "op": "key", "key": "volume_up" } },
+    { "id": "volume_down", "type": "action", "label": "Volume down", "command": { "op": "key", "key": "volume_down" } },
+    { "id": "mute", "type": "action", "label": "Mute", "command": { "op": "key", "key": "mute" } },
+    { "id": "play_pause", "type": "action", "label": "Play or pause", "command": { "op": "key", "key": "play_pause" } },
+    { "id": "next", "type": "action", "label": "Next", "command": { "op": "key", "key": "next" } },
+    { "id": "previous", "type": "action", "label": "Previous", "command": { "op": "key", "key": "previous" } },
+    {
+      "id": "type_text",
+      "type": "action",
+      "label": "Type text",
+      "highRisk": true,
+      "params": { "text": { "type": "string", "pattern": "[^\\x00-\\x08\\x0b-\\x1f\\x7f]{1,1000}" } },
+      "command": { "op": "text", "text": "{{text}}" }
+    },
+    {
+      "id": "launch_app",
+      "type": "action",
+      "label": "Launch app",
+      "params": {
+        "package": { "type": "string", "pattern": "[a-zA-Z][a-zA-Z0-9_]*(\\.[a-zA-Z][a-zA-Z0-9_]*)+" }
+      },
+      "command": { "op": "launch", "package": "{{package}}" }
+    },
+    {
+      "id": "open_link",
+      "type": "action",
+      "label": "Open a link",
+      "params": {
+        "link": { "type": "string", "pattern": "https?://[A-Za-z0-9\\-._~:/?#\\[\\]@!$&()*+,;=%]{1,2000}" }
+      },
+      "command": { "op": "link", "link": "{{link}}" }
+    },
+    { "id": "wake_on_lan", "type": "action", "label": "Wake-on-LAN", "command": { "op": "wake_on_lan" } }
+  ]
+}
+''',
+  'chromecast.omni_driver.json': r'''
+{
+  "schemaVersion": 1,
+  "id": "chromecast",
+  "name": "Chromecast, Google TV or Cast speaker (local Cast v2)",
+  "category": "media",
+  "icon": "tv",
+  "transport": { "type": "cast", "port": 8009 },
+  "discovery": [{ "method": "mdns", "service": "_googlecast._tcp", "idTxt": "id" }],
+  "settings": [
+    { "key": "certSha256", "label": "Pinned TLS certificate SHA-256 (stored on first connect)", "secret": true, "help": "A fingerprint of the device's security certificate, saved the first time OmniFlow connects, so another device cannot pretend to be it. You never type it." }
+  ],
+  "statePoll": { "intervalSeconds": 15, "command": { "op": "state" } },
+  "reliability": { "timeoutMs": 6000, "retries": 0 },
+  "capabilities": [
+    { "id": "play", "type": "action", "label": "Play", "command": { "op": "play" } },
+    { "id": "pause", "type": "action", "label": "Pause", "command": { "op": "pause" } },
+    { "id": "play_pause", "type": "action", "label": "Play or pause", "command": { "op": "toggle" } },
+    { "id": "stop", "type": "action", "label": "Stop", "command": { "op": "stop" } },
+    {
+      "id": "volume",
+      "type": "level",
+      "label": "Volume",
+      "params": { "value": { "type": "number", "integer": true, "min": 0, "max": 100 } },
+      "command": { "op": "volume", "level": "{{value}}" },
+      "stateJsonPath": "$.volume"
+    },
+    {
+      "id": "mute",
+      "type": "toggle",
+      "label": "Mute",
+      "command": { "op": "mute", "value": "{{value}}" },
+      "stateJsonPath": "$.muted"
+    },
+    {
+      "id": "playback",
+      "type": "sensor",
+      "label": "Playback (playing, paused, stopped, buffering or idle)",
+      "stateJsonPath": "$.state",
+      "values": ["playing", "paused", "stopped", "buffering", "idle"]
+    },
+    { "id": "app", "type": "sensor", "label": "App on screen", "stateJsonPath": "$.app" },
+    { "id": "title", "type": "sensor", "label": "What is playing", "stateJsonPath": "$.title" }
+  ]
+}
+''',
+  'dlna_renderer.omni_driver.json': r'''
+{
+  "schemaVersion": 1,
+  "id": "dlna_renderer",
+  "name": "DLNA or UPnP media renderer (TV, speaker or receiver)",
+  "category": "media",
+  "icon": "tv",
+  "transport": { "type": "dlna" },
+  "discovery": [{ "method": "ssdp", "st": "urn:schemas-upnp-org:device:MediaRenderer:1", "idHeader": "usn" }],
+  "settings": [
+    {
+      "key": "description",
+      "label": "Device description address (found on the network when empty)",
+      "help": "Where the renderer describes itself, such as /description.xml. OmniFlow finds it on the network by itself, so leave it empty unless the renderer does not answer searches."
+    }
+  ],
+  "statePoll": { "intervalSeconds": 15, "command": { "op": "state" } },
+  "reliability": { "timeoutMs": 4000, "retries": 0 },
+  "capabilities": [
+    { "id": "play", "type": "action", "label": "Play", "command": { "op": "play" } },
+    { "id": "pause", "type": "action", "label": "Pause", "command": { "op": "pause" } },
+    { "id": "play_pause", "type": "action", "label": "Play or pause", "command": { "op": "toggle" } },
+    { "id": "stop", "type": "action", "label": "Stop", "command": { "op": "stop" } },
+    {
+      "id": "volume",
+      "type": "level",
+      "label": "Volume",
+      "params": { "value": { "type": "number", "integer": true, "min": 0, "max": 100 } },
+      "command": { "op": "volume", "level": "{{value}}" },
+      "stateJsonPath": "$.volume"
+    },
+    {
+      "id": "mute",
+      "type": "toggle",
+      "label": "Mute",
+      "command": { "op": "mute", "value": "{{value}}" },
+      "stateJsonPath": "$.muted"
+    },
+    {
+      "id": "playback",
+      "type": "sensor",
+      "label": "Playback (playing, paused, stopped, buffering or idle)",
+      "stateJsonPath": "$.state",
+      "values": ["playing", "paused", "stopped", "buffering", "idle"]
+    },
+    { "id": "title", "type": "sensor", "label": "What is playing", "stateJsonPath": "$.title" }
+  ]
+}
+''',
+  'esphome_device.omni_driver.json': r'''
+{
+  "schemaVersion": 1,
+  "id": "esphome_device",
+  "name": "ESPHome device (native API)",
+  "category": "microcontroller",
+  "icon": "cpu",
+  "transport": { "type": "esphome", "port": 6053 },
+  "discovery": [{ "method": "mdns", "service": "_esphomelib._tcp", "idTxt": "mac" }],
+  "settings": [
+    {
+      "key": "noiseKey",
+      "label": "Encryption key",
+      "secret": true,
+      "pattern": "[A-Za-z0-9+/]{43}=",
+      "patternWords": "the 44 character key under api: encryption: key: in the device configuration",
+      "help": "The key ESPHome uses to lock the connection, 44 letters, digits and symbols ending in =. It stays on this phone.\nIn the ESPHome dashboard open the device, then Edit, and copy the text after key: under api: and encryption:. Leave it empty for a device without encryption."
+    },
+    {
+      "key": "password",
+      "label": "API password, for older devices",
+      "secret": true,
+      "help": "Only for a device set up with a password under api: in its configuration, which newer ESPHome replaced with the encryption key. Leave it empty otherwise."
+    }
+  ],
+  "setup": ["secret:noiseKey?", "secret:password?"],
+  "statePush": {},
+  "statePoll": { "intervalSeconds": 60, "command": { "esphome": "states" } },
+  "reliability": { "timeoutMs": 5000, "retries": 0 },
+  "capabilities": [
+    { "id": "online", "type": "sensor", "label": "Connected", "values": [true, false], "stateJsonPath": "$.online" }
+  ]
+}
+''',
   'home_assistant_entity.omni_driver.json': r'''
 {
   "schemaVersion": 1,
@@ -294,6 +494,203 @@ const builtInDriverSources = <String, String>{
   ]
 }
 ''',
+  'ir_remote.omni_driver.json': r'''
+{
+  "schemaVersion": 1,
+  "id": "ir_remote",
+  "name": "IR remote (TV, set-top box or air conditioner)",
+  "category": "media",
+  "icon": "tv",
+  "transport": { "type": "ir" },
+  "settings": [
+    {
+      "key": "codeset",
+      "label": "Codes it sends",
+      "pattern": "(tv|stb|ac)\\.[a-z0-9_]+|learned\\.[a-z][a-z0-9_]*",
+      "patternWords": "a codeset such as tv.samsung or ac.lg, or learned.<board> for the buttons a board learned",
+      "help": "The brand's codes, from omni ir codesets. learned.<board> sends the buttons that board learned from the remote."
+    },
+    {
+      "key": "sender",
+      "label": "What sends them",
+      "pattern": "[a-z][a-z0-9_]*",
+      "patternWords": "phone, or the id of a phone or an OmniFlow board with an IR LED",
+      "help": "phone for this phone's IR blaster, or an OmniFlow board with an IR LED."
+    }
+  ],
+  "capabilities": [
+    { "id": "power", "type": "action", "label": "Power", "command": { "irKey": "power" } },
+    { "id": "power_on", "type": "action", "label": "Power on", "command": { "irKey": "power_on" } },
+    { "id": "power_off", "type": "action", "label": "Power off", "command": { "irKey": "power_off" } },
+    { "id": "input", "type": "action", "label": "Input", "command": { "irKey": "input" } },
+    { "id": "home", "type": "action", "label": "Home", "command": { "irKey": "home" } },
+    { "id": "menu", "type": "action", "label": "Menu", "command": { "irKey": "menu" } },
+    { "id": "up", "type": "action", "label": "Up", "command": { "irKey": "up" } },
+    { "id": "down", "type": "action", "label": "Down", "command": { "irKey": "down" } },
+    { "id": "left", "type": "action", "label": "Left", "command": { "irKey": "left" } },
+    { "id": "right", "type": "action", "label": "Right", "command": { "irKey": "right" } },
+    { "id": "ok", "type": "action", "label": "OK", "command": { "irKey": "ok" } },
+    { "id": "back", "type": "action", "label": "Back", "command": { "irKey": "back" } },
+    { "id": "exit", "type": "action", "label": "Exit", "command": { "irKey": "exit" } },
+    { "id": "info", "type": "action", "label": "Info", "command": { "irKey": "info" } },
+    { "id": "volume_up", "type": "action", "label": "Volume up", "command": { "irKey": "volume_up" } },
+    { "id": "volume_down", "type": "action", "label": "Volume down", "command": { "irKey": "volume_down" } },
+    { "id": "mute", "type": "action", "label": "Mute", "command": { "irKey": "mute" } },
+    { "id": "channel_up", "type": "action", "label": "Channel up", "command": { "irKey": "channel_up" } },
+    { "id": "channel_down", "type": "action", "label": "Channel down", "command": { "irKey": "channel_down" } },
+    {
+      "id": "channel_number",
+      "type": "text_command",
+      "label": "Go to channel",
+      "params": { "value": { "type": "string", "pattern": "[0-9]{1,4}" } },
+      "command": { "irDigits": "{{value}}" }
+    },
+    {
+      "id": "ac_state",
+      "type": "action",
+      "label": "Set the air conditioner",
+      "params": {
+        "power": { "type": "boolean", "optional": true },
+        "mode": { "type": "enum", "values": ["auto", "cool", "dry", "fan", "heat"], "optional": true },
+        "temperature": { "type": "number", "integer": true, "min": 16, "max": 30, "unit": "C", "optional": true },
+        "fan": { "type": "enum", "values": ["auto", "low", "medium", "high"], "optional": true },
+        "swing": { "type": "boolean", "optional": true }
+      },
+      "command": { "irAc": "state" }
+    },
+    { "id": "ac_power", "type": "toggle", "label": "Air conditioner on", "command": { "irAc": "power" }, "stateJsonPath": "$.ac_power" },
+    {
+      "id": "ac_mode",
+      "type": "text_command",
+      "label": "Mode",
+      "params": { "value": { "type": "enum", "values": ["auto", "cool", "dry", "fan", "heat"] } },
+      "command": { "irAc": "mode" },
+      "stateJsonPath": "$.ac_mode"
+    },
+    {
+      "id": "ac_temperature",
+      "type": "level",
+      "label": "Temperature",
+      "params": { "value": { "type": "number", "integer": true, "min": 16, "max": 30, "unit": "C" } },
+      "command": { "irAc": "temperature" },
+      "stateJsonPath": "$.ac_temperature"
+    },
+    {
+      "id": "ac_fan",
+      "type": "text_command",
+      "label": "Fan speed",
+      "params": { "value": { "type": "enum", "values": ["auto", "low", "medium", "high"] } },
+      "command": { "irAc": "fan" },
+      "stateJsonPath": "$.ac_fan"
+    },
+    { "id": "ac_swing", "type": "toggle", "label": "Swing", "command": { "irAc": "swing" }, "stateJsonPath": "$.ac_swing" }
+  ]
+}
+''',
+  'jellyfin_server.omni_driver.json': r'''
+{
+  "schemaVersion": 1,
+  "id": "jellyfin_server",
+  "name": "Jellyfin server (local REST API)",
+  "category": "media",
+  "icon": "server",
+  "transport": { "type": "http", "port": 8096, "mediaServer": "jellyfin" },
+  "discovery": [
+    { "method": "udp_broadcast", "port": 7359, "probe": "who is JellyfinServer?", "matchJsonPath": "$.Address", "idJsonPath": "$.Id" }
+  ],
+  "pairing": {
+    "method": "secret",
+    "secret": "apiKey",
+    "instructions": "In Jellyfin open Dashboard, then API keys, add a key named OmniFlow and paste it here."
+  },
+  "settings": [
+    { "key": "apiKey", "label": "Jellyfin API key (made under Dashboard, API keys)", "secret": true, "help": "A key that lets OmniFlow browse this Jellyfin server and control its players. It stays on this phone.\nIn Jellyfin open the menu, then Dashboard, then API keys. Tap the plus, name it OmniFlow, and copy the key it shows." },
+    { "key": "userId", "label": "Jellyfin user id to browse as (optional)", "pattern": "[A-Za-z0-9-]{1,64}", "patternWords": "the id Jellyfin shows for a user, letters, digits and dashes", "help": "Whose libraries OmniFlow lists. Leave it empty to use the first user on the server.\nIn Jellyfin open Dashboard, then Users, tap the user, and copy the userId at the end of the page address." }
+  ],
+  "setup": ["secret:apiKey", "configure:userId?"],
+  "statePoll": { "intervalSeconds": 300, "command": { "path": "/System/Info/Public" } },
+  "reliability": { "timeoutMs": 4000, "retries": 1 },
+  "capabilities": [
+    { "id": "server_name", "type": "sensor", "label": "Server name", "stateJsonPath": "$.ServerName" },
+    { "id": "version", "type": "sensor", "label": "Jellyfin version", "stateJsonPath": "$.Version" }
+  ]
+}
+''',
+  'kodi.omni_driver.json': r'''
+{
+  "schemaVersion": 1,
+  "id": "kodi",
+  "name": "Kodi (JSON-RPC over HTTP)",
+  "category": "media",
+  "icon": "tv",
+  "transport": {
+    "type": "http",
+    "port": 8080,
+    "mediaServer": "kodi",
+    "flattenReply": "result",
+    "basicAuth": { "user": "username", "defaultUser": "kodi", "secret": "password" }
+  },
+  "discovery": [{ "method": "mdns", "service": "_xbmc-jsonrpc-h._tcp", "idTxt": "uuid" }],
+  "settings": [
+    { "key": "username", "label": "Kodi web server user name (kodi unless you changed it)", "help": "The user name of Kodi's web server. It is kodi unless you changed it.\nIn Kodi open Settings, Services, Control, and look under Allow remote control via HTTP." },
+    { "key": "password", "label": "Kodi web server password", "secret": true, "help": "The password of Kodi's web server. It stays on this phone.\nIn Kodi open Settings, Services, Control. Turn on Allow remote control via HTTP and set a password there." }
+  ],
+  "setup": ["configure:username?", "secret:password?"],
+  "statePoll": {
+    "intervalSeconds": 30,
+    "command": {
+      "method": "POST",
+      "path": "/jsonrpc",
+      "body": { "jsonrpc": "2.0", "id": 1, "method": "Application.GetProperties", "params": { "properties": ["volume", "muted"] } }
+    }
+  },
+  "reliability": { "timeoutMs": 3000, "retries": 1 },
+  "capabilities": [
+    {
+      "id": "remote",
+      "type": "dpad_remote",
+      "label": "Remote",
+      "params": { "value": { "type": "enum", "values": ["Up", "Down", "Left", "Right", "Select", "Back", "Home"] } },
+      "command": { "method": "POST", "path": "/jsonrpc", "body": { "jsonrpc": "2.0", "id": 1, "method": "Input.{{value}}" } }
+    },
+    {
+      "id": "press_key",
+      "type": "action",
+      "label": "Press a remote key",
+      "params": { "key": { "type": "enum", "values": ["Info", "ContextMenu", "ShowOSD", "ShowCodec"] } },
+      "command": { "method": "POST", "path": "/jsonrpc", "body": { "jsonrpc": "2.0", "id": 1, "method": "Input.{{key}}" } }
+    },
+    { "id": "home", "type": "action", "label": "Home", "command": { "method": "POST", "path": "/jsonrpc", "body": { "jsonrpc": "2.0", "id": 1, "method": "Input.Home" } } },
+    { "id": "back", "type": "action", "label": "Back", "command": { "method": "POST", "path": "/jsonrpc", "body": { "jsonrpc": "2.0", "id": 1, "method": "Input.Back" } } },
+    { "id": "play_pause", "type": "action", "label": "Play or pause", "command": { "method": "POST", "path": "/jsonrpc", "body": { "jsonrpc": "2.0", "id": 1, "method": "Input.ExecuteAction", "params": { "action": "playpause" } } } },
+    { "id": "stop", "type": "action", "label": "Stop", "command": { "method": "POST", "path": "/jsonrpc", "body": { "jsonrpc": "2.0", "id": 1, "method": "Input.ExecuteAction", "params": { "action": "stop" } } } },
+    {
+      "id": "volume",
+      "type": "level",
+      "label": "Volume",
+      "params": { "value": { "type": "number", "integer": true, "min": 0, "max": 100 } },
+      "command": { "method": "POST", "path": "/jsonrpc", "body": { "jsonrpc": "2.0", "id": 1, "method": "Application.SetVolume", "params": { "volume": "{{value}}" } } },
+      "stateJsonPath": "$.volume"
+    },
+    { "id": "volume_up", "type": "action", "label": "Volume up", "command": { "method": "POST", "path": "/jsonrpc", "body": { "jsonrpc": "2.0", "id": 1, "method": "Application.SetVolume", "params": { "volume": "increment" } } } },
+    { "id": "volume_down", "type": "action", "label": "Volume down", "command": { "method": "POST", "path": "/jsonrpc", "body": { "jsonrpc": "2.0", "id": 1, "method": "Application.SetVolume", "params": { "volume": "decrement" } } } },
+    {
+      "id": "mute",
+      "type": "toggle",
+      "label": "Mute",
+      "command": { "method": "POST", "path": "/jsonrpc", "body": { "jsonrpc": "2.0", "id": 1, "method": "Application.SetMute", "params": { "mute": "{{value}}" } } },
+      "stateJsonPath": "$.muted"
+    },
+    {
+      "id": "type_text",
+      "type": "action",
+      "label": "Type text into the box open on Kodi",
+      "params": { "text": { "type": "string", "pattern": "[^\\u0000]{1,500}" } },
+      "command": { "method": "POST", "path": "/jsonrpc", "body": { "jsonrpc": "2.0", "id": 1, "method": "Input.SendText", "params": { "text": "{{text}}", "done": true } } }
+    }
+  ]
+}
+''',
   'lg_webos_tv.omni_driver.json': r'''
 {
   "schemaVersion": 1,
@@ -306,50 +703,248 @@ const builtInDriverSources = <String, String>{
     "port": 3001,
     "protocol": "webos",
     "pairingTimeoutMs": 60000,
-    "permissions": ["CONTROL_AUDIO", "CONTROL_POWER", "LAUNCH", "WRITE_NOTIFICATION_TOAST"]
+    "permissions": [
+      "CONTROL_AUDIO",
+      "CONTROL_POWER",
+      "LAUNCH",
+      "WRITE_NOTIFICATION_TOAST",
+      "CONTROL_INPUT_TEXT",
+      "CONTROL_INPUT_MEDIA_PLAYBACK",
+      "CONTROL_INPUT_TV",
+      "CONTROL_INPUT_JOYSTICK",
+      "CONTROL_MOUSE_AND_KEYBOARD",
+      "READ_INPUT_DEVICE_LIST",
+      "READ_INSTALLED_APPS",
+      "READ_RUNNING_APPS",
+      "READ_POWER_STATE",
+      "READ_NETWORK_STATE",
+      "READ_CURRENT_CHANNEL"
+    ]
   },
   "settings": [
-    { "key": "clientKey", "label": "Client key (issued when you accept the pairing prompt on the TV)", "secret": true, "help": "The key the TV gives OmniFlow when you accept it. You never type it: pair the TV and press Accept on the TV screen, and it is saved on this phone." },
-    { "key": "certSha256", "label": "Pinned TLS certificate SHA-256 (stored on first connect over wss)", "secret": true, "help": "A fingerprint of the TV's security certificate, saved the first time OmniFlow connects, so another device cannot pretend to be the TV. You never type it." }
+    {
+      "key": "clientKey",
+      "label": "Client key (issued when you accept the pairing prompt on the TV)",
+      "secret": true,
+      "help": "The key the TV gives OmniFlow when you accept it. You never type it: pair the TV and press Accept on the TV screen, and it is saved on this phone."
+    },
+    {
+      "key": "certSha256",
+      "label": "Pinned TLS certificate SHA-256 (stored on first connect over wss)",
+      "secret": true,
+      "help": "A fingerprint of the TV's security certificate, saved the first time OmniFlow connects, so another device cannot pretend to be the TV. You never type it."
+    },
+    {
+      "key": "mac",
+      "label": "MAC address, for Wake-on-LAN (optional)",
+      "help": "The TV's hardware address, used to turn it on over Wi-Fi. OmniFlow fills it in when the TV gives it at pairing. Otherwise, on the TV open Settings, then About or Network, and look for MAC address, six pairs like 3c:2e:ff:11:22:33."
+    }
   ],
-  "setup": ["pair"],
-  "statePoll": { "intervalSeconds": 60, "command": { "uri": "ssap://audio/getVolume" } },
-  "reliability": { "timeoutMs": 3000, "retries": 1 },
+  "setup": [
+    "pair",
+    "configure:mac?"
+  ],
+  "statePoll": {
+    "intervalSeconds": 60,
+    "command": {
+      "uri": "ssap://audio/getVolume"
+    }
+  },
+  "reliability": {
+    "timeoutMs": 3000,
+    "retries": 1
+  },
   "capabilities": [
     {
       "id": "volume",
       "type": "level",
       "label": "Volume",
-      "params": { "value": { "type": "number", "min": 0, "max": 100, "integer": true } },
-      "command": { "uri": "ssap://audio/setVolume", "payload": { "volume": "{{value}}" } },
+      "params": {
+        "value": {
+          "type": "number",
+          "min": 0,
+          "max": 100,
+          "integer": true
+        }
+      },
+      "command": {
+        "uri": "ssap://audio/setVolume",
+        "payload": {
+          "volume": "{{value}}"
+        }
+      },
       "stateJsonPath": "$.volume"
     },
     {
       "id": "mute",
       "type": "toggle",
       "label": "Mute",
-      "command": { "uri": "ssap://audio/setMute", "payload": { "mute": "{{value}}" } },
+      "command": {
+        "uri": "ssap://audio/setMute",
+        "payload": {
+          "mute": "{{value}}"
+        }
+      },
       "stateJsonPath": "$.muted"
     },
     {
       "id": "power_off",
       "type": "action",
       "label": "Turn off",
-      "command": { "uri": "ssap://system/turnOff" }
+      "command": {
+        "uri": "ssap://system/turnOff"
+      }
     },
     {
       "id": "launch_app",
       "type": "action",
       "label": "Open app or input",
-      "params": { "app": { "type": "string", "pattern": "[A-Za-z0-9][A-Za-z0-9._-]{0,127}" } },
-      "command": { "uri": "ssap://system.launcher/launch", "payload": { "id": "{{app}}" } }
+      "params": {
+        "app": {
+          "type": "string",
+          "pattern": "[A-Za-z0-9][A-Za-z0-9._-]{0,127}"
+        }
+      },
+      "command": {
+        "uri": "ssap://system.launcher/launch",
+        "payload": {
+          "id": "{{app}}"
+        }
+      }
     },
     {
       "id": "toast",
       "type": "action",
       "label": "Show a message",
-      "params": { "message": { "type": "string", "pattern": "[^\\x00-\\x1f\\x7f]{1,100}" } },
-      "command": { "uri": "ssap://system.notifications/createToast", "payload": { "message": "{{message}}" } }
+      "params": {
+        "message": {
+          "type": "string",
+          "pattern": "[^\\x00-\\x1f\\x7f]{1,100}"
+        }
+      },
+      "command": {
+        "uri": "ssap://system.notifications/createToast",
+        "payload": {
+          "message": "{{message}}"
+        }
+      }
+    },
+    {
+      "id": "remote",
+      "type": "dpad_remote",
+      "label": "Remote",
+      "command": {
+        "button": "{{value}}",
+        "buttonMap": {
+          "up": "UP",
+          "down": "DOWN",
+          "left": "LEFT",
+          "right": "RIGHT",
+          "ok": "ENTER",
+          "back": "BACK",
+          "home": "HOME"
+        }
+      }
+    },
+    {
+      "id": "play",
+      "type": "action",
+      "label": "Play",
+      "command": {
+        "uri": "ssap://media.controls/play"
+      }
+    },
+    {
+      "id": "pause",
+      "type": "action",
+      "label": "Pause",
+      "command": {
+        "uri": "ssap://media.controls/pause"
+      }
+    },
+    {
+      "id": "stop",
+      "type": "action",
+      "label": "Stop",
+      "command": {
+        "uri": "ssap://media.controls/stop"
+      }
+    },
+    {
+      "id": "rewind",
+      "type": "action",
+      "label": "Rewind",
+      "command": {
+        "uri": "ssap://media.controls/rewind"
+      }
+    },
+    {
+      "id": "fast_forward",
+      "type": "action",
+      "label": "Fast forward",
+      "command": {
+        "uri": "ssap://media.controls/fastForward"
+      }
+    },
+    {
+      "id": "channel_up",
+      "type": "action",
+      "label": "Channel up",
+      "command": {
+        "uri": "ssap://tv/channelUp"
+      }
+    },
+    {
+      "id": "channel_down",
+      "type": "action",
+      "label": "Channel down",
+      "command": {
+        "uri": "ssap://tv/channelDown"
+      }
+    },
+    {
+      "id": "switch_input",
+      "type": "action",
+      "label": "Switch input",
+      "params": {
+        "input": {
+          "type": "string",
+          "pattern": "[A-Za-z0-9][A-Za-z0-9._:-]{0,63}"
+        }
+      },
+      "command": {
+        "uri": "ssap://tv/switchInput",
+        "payload": {
+          "inputId": "{{input}}"
+        }
+      }
+    },
+    {
+      "id": "type_text",
+      "type": "action",
+      "label": "Type text",
+      "highRisk": true,
+      "params": {
+        "text": {
+          "type": "string",
+          "pattern": "[^\\x00-\\x1f\\x7f]{1,1000}"
+        }
+      },
+      "command": {
+        "uri": "ssap://com.webos.service.ime/insertText",
+        "payload": {
+          "text": "{{text}}",
+          "replace": 0
+        }
+      }
+    },
+    {
+      "id": "wake_on_lan",
+      "type": "action",
+      "label": "Turn on (Wake-on-LAN)",
+      "command": {
+        "wakeOnLan": true
+      }
     }
   ]
 }
@@ -901,6 +1496,42 @@ const builtInDriverSources = <String, String>{
   ]
 }
 ''',
+  'plex_server.omni_driver.json': r'''
+{
+  "schemaVersion": 1,
+  "id": "plex_server",
+  "name": "Plex Media Server (local HTTP API)",
+  "category": "media",
+  "icon": "server",
+  "transport": {
+    "type": "http",
+    "port": 32400,
+    "reply": "xml",
+    "mediaServer": "plex",
+    "auth": { "header": "X-Plex-Token", "secret": "token" }
+  },
+  "discovery": [{ "method": "mdns", "service": "_plexmediasvr._tcp" }],
+  "pairing": {
+    "method": "secret",
+    "secret": "token",
+    "instructions": "Link your Plex account: OmniFlow shows a link, you sign in to Plex there and allow OmniFlow, and the token Plex issues is kept on this phone. Your Plex password never passes through OmniFlow."
+  },
+  "settings": [
+    { "key": "token", "label": "Plex token (saved when you link your Plex account)", "secret": true, "help": "The key that lets OmniFlow browse this Plex server and control its players. It stays on this phone.\nTap Link Plex account and sign in to Plex in the page that opens, and OmniFlow saves it for you. If you already have a Plex token, you can paste it here instead." }
+  ],
+  "setup": ["secret:token"],
+  "statePoll": {
+    "intervalSeconds": 60,
+    "command": { "path": "/status/sessions" },
+    "also": [{ "command": { "path": "/identity" }, "keys": ["MediaContainer_version"] }]
+  },
+  "reliability": { "timeoutMs": 4000, "retries": 1 },
+  "capabilities": [
+    { "id": "streams", "type": "sensor", "label": "Things playing now", "stateJsonPath": "$.MediaContainer_size" },
+    { "id": "version", "type": "sensor", "label": "Plex Media Server version", "stateJsonPath": "$.MediaContainer_version" }
+  ]
+}
+''',
   'roku_ecp.omni_driver.json': r'''
 {
   "schemaVersion": 1,
@@ -975,11 +1606,32 @@ const builtInDriverSources = <String, String>{
     "pairingTimeoutMs": 60000
   },
   "settings": [
-    { "key": "token", "label": "Pairing token (issued when you allow OmniFlow on the TV)", "secret": true, "help": "The key the TV gives OmniFlow when you allow it. You never type it: pair the TV and choose Allow on the TV screen, and it is saved on this phone." },
-    { "key": "certSha256", "label": "Pinned TLS certificate SHA-256 (stored on first connect)", "secret": true, "help": "A fingerprint of the TV's security certificate, saved the first time OmniFlow connects, so another device cannot pretend to be the TV. You never type it." }
+    {
+      "key": "token",
+      "label": "Pairing token (issued when you allow OmniFlow on the TV)",
+      "secret": true,
+      "help": "The key the TV gives OmniFlow when you allow it. You never type it: pair the TV and choose Allow on the TV screen, and it is saved on this phone."
+    },
+    {
+      "key": "certSha256",
+      "label": "Pinned TLS certificate SHA-256 (stored on first connect)",
+      "secret": true,
+      "help": "A fingerprint of the TV's security certificate, saved the first time OmniFlow connects, so another device cannot pretend to be the TV. You never type it."
+    },
+    {
+      "key": "mac",
+      "label": "MAC address, for Wake-on-LAN (optional)",
+      "help": "The TV's hardware address, used to turn it on over Wi-Fi. OmniFlow fills it in when the TV gives it at pairing. Otherwise, on the TV open Settings, then About or Network, and look for MAC address, six pairs like 3c:2e:ff:11:22:33."
+    }
   ],
-  "setup": ["pair"],
-  "reliability": { "timeoutMs": 3000, "retries": 1 },
+  "setup": [
+    "pair",
+    "configure:mac?"
+  ],
+  "reliability": {
+    "timeoutMs": 3000,
+    "retries": 1
+  },
   "capabilities": [
     {
       "id": "remote",
@@ -998,16 +1650,164 @@ const builtInDriverSources = <String, String>{
         }
       }
     },
-    { "id": "volume_up", "type": "action", "label": "Volume up", "command": { "key": "KEY_VOLUP" } },
-    { "id": "volume_down", "type": "action", "label": "Volume down", "command": { "key": "KEY_VOLDOWN" } },
-    { "id": "mute", "type": "action", "label": "Mute", "command": { "key": "KEY_MUTE" } },
-    { "id": "power", "type": "action", "label": "Power key", "command": { "key": "KEY_POWER" } },
+    {
+      "id": "volume_up",
+      "type": "action",
+      "label": "Volume up",
+      "command": {
+        "key": "KEY_VOLUP"
+      }
+    },
+    {
+      "id": "volume_down",
+      "type": "action",
+      "label": "Volume down",
+      "command": {
+        "key": "KEY_VOLDOWN"
+      }
+    },
+    {
+      "id": "mute",
+      "type": "action",
+      "label": "Mute",
+      "command": {
+        "key": "KEY_MUTE"
+      }
+    },
+    {
+      "id": "power",
+      "type": "action",
+      "label": "Power key",
+      "command": {
+        "key": "KEY_POWER"
+      }
+    },
     {
       "id": "launch_app",
       "type": "action",
       "label": "Launch app",
-      "params": { "app": { "type": "string", "pattern": "[A-Za-z0-9][A-Za-z0-9._]{1,127}" } },
-      "command": { "launch": "{{app}}", "actionType": "DEEP_LINK" }
+      "params": {
+        "app": {
+          "type": "string",
+          "pattern": "[A-Za-z0-9][A-Za-z0-9._]{1,127}"
+        }
+      },
+      "command": {
+        "launch": "{{app}}",
+        "actionType": "DEEP_LINK"
+      }
+    },
+    {
+      "id": "play",
+      "type": "action",
+      "label": "Play",
+      "command": {
+        "key": "KEY_PLAY"
+      }
+    },
+    {
+      "id": "pause",
+      "type": "action",
+      "label": "Pause",
+      "command": {
+        "key": "KEY_PAUSE"
+      }
+    },
+    {
+      "id": "stop",
+      "type": "action",
+      "label": "Stop",
+      "command": {
+        "key": "KEY_STOP"
+      }
+    },
+    {
+      "id": "rewind",
+      "type": "action",
+      "label": "Rewind",
+      "command": {
+        "key": "KEY_REWIND"
+      }
+    },
+    {
+      "id": "fast_forward",
+      "type": "action",
+      "label": "Fast forward",
+      "command": {
+        "key": "KEY_FF"
+      }
+    },
+    {
+      "id": "channel_up",
+      "type": "action",
+      "label": "Channel up",
+      "command": {
+        "key": "KEY_CHUP"
+      }
+    },
+    {
+      "id": "channel_down",
+      "type": "action",
+      "label": "Channel down",
+      "command": {
+        "key": "KEY_CHDOWN"
+      }
+    },
+    {
+      "id": "source",
+      "type": "action",
+      "label": "Input source",
+      "command": {
+        "key": "KEY_SOURCE"
+      }
+    },
+    {
+      "id": "switch_input",
+      "type": "action",
+      "label": "Switch input",
+      "params": {
+        "input": {
+          "type": "enum",
+          "values": [
+            "hdmi1",
+            "hdmi2",
+            "hdmi3",
+            "hdmi4"
+          ]
+        }
+      },
+      "command": {
+        "key": "{{input}}",
+        "keyMap": {
+          "hdmi1": "KEY_HDMI1",
+          "hdmi2": "KEY_HDMI2",
+          "hdmi3": "KEY_HDMI3",
+          "hdmi4": "KEY_HDMI4"
+        }
+      }
+    },
+    {
+      "id": "type_text",
+      "type": "action",
+      "label": "Type text",
+      "highRisk": true,
+      "params": {
+        "text": {
+          "type": "string",
+          "pattern": "[^\\x00-\\x1f\\x7f]{1,1000}"
+        }
+      },
+      "command": {
+        "text": "{{text}}"
+      }
+    },
+    {
+      "id": "wake_on_lan",
+      "type": "action",
+      "label": "Turn on (Wake-on-LAN)",
+      "command": {
+        "wakeOnLan": true
+      }
     }
   ]
 }
@@ -1119,6 +1919,31 @@ const builtInDriverSources = <String, String>{
         "method": "POST",
         "path": "/MediaRenderer/AVTransport/Control",
         "soap": { "service": "urn:schemas-upnp-org:service:AVTransport:1", "action": "Pause", "args": { "InstanceID": 0 } }
+      }
+    },
+    {
+      "id": "stop",
+      "type": "action",
+      "label": "Stop",
+      "command": {
+        "method": "POST",
+        "path": "/MediaRenderer/AVTransport/Control",
+        "soap": { "service": "urn:schemas-upnp-org:service:AVTransport:1", "action": "Stop", "args": { "InstanceID": 0 } }
+      }
+    },
+    {
+      "id": "seek",
+      "type": "text_command",
+      "label": "Go to a time in the track (H:MM:SS)",
+      "params": { "value": { "type": "string", "pattern": "[0-9]{1,2}:[0-5][0-9]:[0-5][0-9]" } },
+      "command": {
+        "method": "POST",
+        "path": "/MediaRenderer/AVTransport/Control",
+        "soap": {
+          "service": "urn:schemas-upnp-org:service:AVTransport:1",
+          "action": "Seek",
+          "args": { "InstanceID": 0, "Unit": "REL_TIME", "Target": "{{value}}" }
+        }
       }
     },
     {
@@ -1343,6 +2168,108 @@ const builtInDriverSources = <String, String>{
     { "id": "low_today", "type": "sensor", "label": "Today's low (°C)", "stateJsonPath": "$.low_today" },
     { "id": "updated_at", "type": "sensor", "label": "Last updated", "stateJsonPath": "$.updated_at" },
     { "id": "stale", "type": "sensor", "label": "Out of date (no answer for 3 hours)", "stateJsonPath": "$.stale" }
+  ]
+}
+''',
+  'wled.omni_driver.json': r'''
+{
+  "schemaVersion": 1,
+  "id": "wled",
+  "name": "WLED light strip (local JSON API)",
+  "category": "lighting",
+  "icon": "lightbulb",
+  "transport": { "type": "http", "port": 80 },
+  "discovery": [{ "method": "mdns", "service": "_wled._tcp", "idTxt": "mac" }],
+  "statePoll": {
+    "intervalSeconds": 30,
+    "command": { "path": "/json/state" },
+    "also": [
+      { "command": { "path": "/json/state" }, "jsonPath": "$.seg[0]", "keys": ["col", "fx", "sx", "ix", "pal"] }
+    ]
+  },
+  "reliability": { "timeoutMs": 2000, "retries": 1 },
+  "capabilities": [
+    {
+      "id": "power",
+      "type": "toggle",
+      "label": "Power",
+      "command": { "method": "POST", "path": "/json/state", "body": { "on": "{{value}}" } },
+      "stateJsonPath": "$.on"
+    },
+    {
+      "id": "brightness",
+      "type": "level",
+      "label": "Brightness (0 to 255)",
+      "params": { "value": { "type": "number", "integer": true, "min": 0, "max": 255, "clamp": true } },
+      "zeroTurnsOff": true,
+      "command": { "method": "POST", "path": "/json/state", "body": { "on": true, "bri": "{{value}}" } },
+      "stateJsonPath": "$.bri"
+    },
+    {
+      "id": "rgb",
+      "type": "color_rgb",
+      "label": "Colour of the first segment",
+      "params": {
+        "r": { "type": "number", "integer": true, "min": 0, "max": 255 },
+        "g": { "type": "number", "integer": true, "min": 0, "max": 255 },
+        "b": { "type": "number", "integer": true, "min": 0, "max": 255 }
+      },
+      "command": {
+        "method": "POST",
+        "path": "/json/state",
+        "body": { "on": true, "seg": [{ "id": 0, "col": [["{{r}}", "{{g}}", "{{b}}"]] }] }
+      },
+      "stateJsonPath": "$.col"
+    },
+    {
+      "id": "effect",
+      "type": "action",
+      "label": "Effect of the first segment, by number, with speed and intensity",
+      "params": {
+        "value": { "type": "number", "integer": true, "min": 0, "max": 255 },
+        "sx": { "type": "number", "integer": true, "min": 0, "max": 255, "optional": true },
+        "ix": { "type": "number", "integer": true, "min": 0, "max": 255, "optional": true }
+      },
+      "command": {
+        "method": "POST",
+        "path": "/json/state",
+        "body": { "on": true, "seg": [{ "id": 0, "fx": "{{value}}", "sx": "{{sx|-1}}", "ix": "{{ix|-1}}" }] }
+      },
+      "stateJsonPath": "$.fx"
+    },
+    {
+      "id": "palette",
+      "type": "action",
+      "label": "Colour palette of the first segment, by number",
+      "params": { "value": { "type": "number", "integer": true, "min": 0, "max": 255 } },
+      "command": { "method": "POST", "path": "/json/state", "body": { "seg": [{ "id": 0, "pal": "{{value}}" }] } },
+      "stateJsonPath": "$.pal"
+    },
+    {
+      "id": "preset",
+      "type": "action",
+      "label": "Preset, by number",
+      "params": { "value": { "type": "number", "integer": true, "min": 1, "max": 250 } },
+      "command": { "method": "POST", "path": "/json/state", "body": { "ps": "{{value}}" } },
+      "stateJsonPath": "$.ps"
+    },
+    {
+      "id": "segment",
+      "type": "action",
+      "label": "One segment: on or off, brightness, colour (RRGGBB) and effect",
+      "params": {
+        "id": { "type": "number", "integer": true, "min": 0, "max": 31 },
+        "on": { "type": "boolean", "optional": true },
+        "bri": { "type": "number", "integer": true, "min": 0, "max": 255, "optional": true },
+        "color": { "type": "string", "pattern": "[0-9A-Fa-f]{6}", "optional": true },
+        "fx": { "type": "number", "integer": true, "min": 0, "max": 255, "optional": true }
+      },
+      "command": {
+        "method": "POST",
+        "path": "/json/state",
+        "body": { "seg": [{ "id": "{{id}}", "on": "{{on|-1}}", "bri": "{{bri|-1}}", "col": ["{{color|-1}}"], "fx": "{{fx|-1}}" }] }
+      }
+    }
   ]
 }
 ''',

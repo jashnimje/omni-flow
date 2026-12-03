@@ -166,6 +166,7 @@ class FlowEngine implements FlowEffects, PeopleSource, HomeSource {
           asks: asks,
           onNode: _onNode,
           mqtt: _publish,
+          fader: _fade,
         );
         _runners[f.id] = runner;
         if (_timersOn) _startTimers(runner);
@@ -185,6 +186,19 @@ class FlowEngine implements FlowEffects, PeopleSource, HomeSource {
   /// Sends a publish step's message. Set by the engine; without it a
   /// publish step fails.
   MqttPublisher? mqttPublisher;
+
+  /// Runs fade steps. Set by the engine; without it a fade step fails.
+  FadeRunner? lightFader;
+
+  Future<Map<String, Object?>> _fade(
+    Map<String, Object?> fade, {
+    String? flowId,
+    required Future<void> Function(Duration wait) sleep,
+  }) {
+    final run = lightFader;
+    if (run == null) throw StateError('this engine cannot fade lights');
+    return run(fade, flowId: flowId, sleep: sleep);
+  }
 
   /// The broker a message trigger or publish step naming none uses.
   String? defaultMqttBroker;

@@ -31,15 +31,22 @@ SecurityContext adbTlsContext(AdbHostKey key) =>
 /// A self-signed X.509 v3 certificate for [key], shaped as adb's own
 /// (crypto/x509_generator.cpp): serial 1, subject and issuer C=US, O=Android,
 /// CN=Adb, ten years, CA basic constraints and key usage, SHA-256 with RSA.
-String adbCertificatePem(AdbHostKey key, {DateTime? now}) {
+///
+/// [subject] replaces the name, for another client that wants a
+/// self-signed certificate of the same shape (the Android TV remote).
+String adbCertificatePem(
+  AdbHostKey key, {
+  DateTime? now,
+  List<(String, String)> subject = const [
+    ('2.5.4.6', 'US'),
+    ('2.5.4.10', 'Android'),
+    ('2.5.4.3', 'Adb'),
+  ],
+}) {
   final start = (now ?? DateTime.now()).toUtc();
   final end = start.add(const Duration(days: 3650));
   final name = _seq([
-    for (final (oid, value) in [
-      ('2.5.4.6', 'US'),
-      ('2.5.4.10', 'Android'),
-      ('2.5.4.3', 'Adb'),
-    ])
+    for (final (oid, value) in subject)
       _set([
         _seq([_oid(oid), _tlv(0x0c, utf8.encode(value))]),
       ]),
@@ -104,6 +111,63 @@ String adbIdentitySha256(Uint8List der) {
       .process(Uint8List.fromList(spki))
       .map((b) => b.toRadixString(16).padLeft(2, '0'))
       .join();
+}
+
+/// The RSA modulus and public exponent in the DER certificate [der], or
+/// null when it holds no RSA key this can read.
+({BigInt modulus, BigInt exponent})? certificateRsaKey(Uint8List der) {
+  final spki = _spkiOf(der);
+  if (spki == null) return null;
+  final bytes = Uint8List.fromList(spki);
+  // SEQUENCE { AlgorithmIdentifier, BIT STRING { SEQUENCE { n, e } } }
+  final outer = _derChildren(bytes, 0);
+  if (outer == null || outer.length != 2) return null;
+  final (tag, start, end) = outer[1];
+  if (tag != 0x03 || start >= end || bytes[start] != 0) return null;
+  final key = _derChildren(bytes, start + 1);
+  if (key == null || key.length != 2) return null;
+  BigInt integer((int, int, int) tlv) {
+    var v = BigInt.zero;
+    for (var i = tlv.$2; i < tlv.$3; i++) {
+      v = (v << 8) | BigInt.from(bytes[i]);
+    }
+    return v;
+  }
+
+  if (key[0].$1 != 0x02 || key[1].$1 != 0x02) return null;
+  return (modulus: integer(key[0]), exponent: integer(key[1]));
+}
+
+/// The (tag, content start, content end) of each element inside the
+/// constructed DER value at [at], or null when it does not parse.
+List<(int, int, int)>? _derChildren(Uint8List der, int at) {
+  (int, int, int)? tlv(int i, int limit) {
+    if (i + 2 > limit) return null;
+    var length = der[i + 1];
+    var head = 2;
+    if (length & 0x80 != 0) {
+      final n = length & 0x7f;
+      if (n == 0 || n > 4 || i + 2 + n > limit) return null;
+      length = 0;
+      for (var k = 0; k < n; k++) {
+        length = (length << 8) | der[i + 2 + k];
+      }
+      head += n;
+    }
+    final end = i + head + length;
+    return end > limit ? null : (der[i], i + head, end);
+  }
+
+  final outer = tlv(at, der.length);
+  if (outer == null) return null;
+  final out = <(int, int, int)>[];
+  for (var i = outer.$2; i < outer.$3;) {
+    final child = tlv(i, outer.$3);
+    if (child == null) return null;
+    out.add(child);
+    i = child.$3;
+  }
+  return out;
 }
 
 /// The SubjectPublicKeyInfo of an X.509 certificate: the seventh field of

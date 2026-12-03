@@ -12,6 +12,8 @@ import '../design/design.dart';
 import '../help/screen_help.dart';
 import '../home/suggestion_card.dart' show suggestionsProvider;
 import '../settings/settings_screen.dart' show engineStatusProvider;
+import '../settings/away_lighting_page.dart' show HomeHelperRows;
+import '../settings/variables_page.dart' show VariablesPage;
 import 'automation_insights.dart' show AutomationConflictChip;
 import 'automation_page.dart';
 import 'automations_state.dart';
@@ -270,6 +272,8 @@ class _AutomationsScreenState extends ConsumerState<AutomationsScreen> {
           _grid(context, shown),
           if (plain) ...[
             const SizedBox(height: OmniSpace.md),
+            const _HelpersSection(),
+            const _SavedValuesSection(),
             const _IdeasSection(),
             const _RemovedSection(),
           ],
@@ -805,6 +809,50 @@ class _RunButton extends ConsumerWidget {
       color: automationCardColor(scene.color),
       onPressed: () => runScene(ref, scene.id, scene.name),
     ),
+  );
+}
+
+/// Home helpers, collapsed: Follow the sun and away lighting, the ready
+/// made automations that need only a switch.
+class _HelpersSection extends StatelessWidget {
+  const _HelpersSection();
+
+  @override
+  Widget build(BuildContext context) => const OmniDisclosure(
+    key: ValueKey('automations-helpers'),
+    icon: OmniIcons.sun,
+    title: 'Home helpers',
+    summary: 'Follow the sun, away lighting',
+    storageId: 'automations-helpers',
+    children: [HomeHelperRows()],
+  );
+}
+
+/// Saved values, collapsed: what automations remember between runs.
+class _SavedValuesSection extends StatelessWidget {
+  const _SavedValuesSection();
+
+  @override
+  Widget build(BuildContext context) => OmniDisclosure(
+    key: const ValueKey('automations-saved-values'),
+    icon: OmniIcons.level,
+    title: 'Saved values',
+    summary: 'What automations remember',
+    storageId: 'automations-saved-values',
+    children: [
+      OmniListRow(
+        key: const ValueKey('automations-variables'),
+        icon: OmniIcons.level,
+        title: 'See and change them',
+        subtitle: 'Such as whether you are away. To see, change or clear',
+        subtitleLines: 2,
+        chevron: true,
+        divider: false,
+        onTap: () => Navigator.of(
+          context,
+        ).push(MaterialPageRoute<void>(builder: (_) => const VariablesPage())),
+      ),
+    ],
   );
 }
 

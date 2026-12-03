@@ -28,5 +28,23 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Draws a mouse pointer moved from the OmniFlow phone app over ADB" />
         </service>
+
+        <!--
+            OmniFlow's keyboard, for typing any language. Android lets only
+            the system bind an input method, and OmniFlow switches to it over
+            ADB just while it types.
+        -->
+        <service
+            android:name=".TextInputService"
+            android:exported="true"
+            android:label="OmniFlow keyboard"
+            android:permission="android.permission.BIND_INPUT_METHOD">
+            <intent-filter>
+                <action android:name="android.view.InputMethod" />
+            </intent-filter>
+            <meta-data
+                android:name="android.view.im"
+                android:resource="@xml/method" />
+        </service>
     </application>
 </manifest>

@@ -6,6 +6,7 @@ import 'package:args/args.dart';
 import 'package:args/command_runner.dart';
 
 import '../api/local_client.dart';
+import 'api_verb.dart';
 import 'omni_command_runner.dart';
 import 'one_shot.dart';
 
@@ -75,7 +76,54 @@ const _options = {
 
 /// `omni tv ID VERB ...`: the remote, apps, settings, files and shell of an
 /// Android TV. Each verb sends one `tv.*` command.
-class TvCommand extends Command<int> {
+class TvCommand extends Command<int> implements ApiVerb {
+  @override
+  Iterable<String> get apiCommands => const [
+    'tv.power',
+    'tv.cache.trim',
+    'tv.screenshot',
+    'android.find',
+    'android.pair',
+    'tv.install',
+    'tv.files.download',
+    'tv.files.upload',
+    'tv.app.backup',
+    'tv.key',
+    'tv.keys',
+    'tv.text',
+    'tv.volume',
+    'tv.state',
+    'tv.files.list',
+    'tv.files.stat',
+    'tv.files.copy',
+    'tv.files.move',
+    'tv.files.delete',
+    'tv.files.mkdir',
+    'tv.files.rename',
+    'tv.helper.status',
+    'tv.helper.install',
+    'tv.pointer',
+    'tv.pointer.click',
+    'tv.input.tap',
+    'tv.input.swipe',
+    'tv.record.start',
+    'tv.record.stop',
+    'tv.record.status',
+    'tv.system',
+    'tv.notifications',
+    'tv.processes',
+    'tv.app.permissions',
+    'tv.app.permission',
+    'tv.apps',
+    'tv.app',
+    'tv.settings.catalog',
+    'tv.settings.list',
+    'tv.settings.get',
+    'tv.settings.delete',
+    'tv.settings.put',
+    'tv.shell',
+  ];
+
   @override
   String get name => 'tv';
 
@@ -541,7 +589,10 @@ Future<int> _screenshotTo(
 }
 
 /// `omni device shell ID [COMMAND...]`, the same as `omni tv ID shell`.
-class DeviceShellCommand extends Command<int> {
+class DeviceShellCommand extends Command<int> implements ApiVerb {
+  @override
+  Iterable<String> get apiCommands => const ['tv.shell'];
+
   @override
   String get name => 'shell';
 

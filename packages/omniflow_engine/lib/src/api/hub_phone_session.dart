@@ -110,6 +110,24 @@ const _phoneExtra = {
   // The security page: disarming and its settings.
   'security.disarm',
   'security.set',
+  // The network tools, run on the hub, which can read the MACs a phone
+  // cannot.
+  'net.networks',
+  'net.scan',
+  'net.devices',
+  'net.forget',
+  'net.ping',
+  'net.ports',
+  'net.mac.set',
+  'net.watch',
+  'net.watch.check',
+  'net.settings',
+  'net.settings.set',
+  'net.alerts.set',
+  'net.speed',
+  'net.speed.history',
+  'net.speed.schedule.set',
+  'net.wifi',
 };
 
 final _denied = withAndroidNames(_phoneDenied);

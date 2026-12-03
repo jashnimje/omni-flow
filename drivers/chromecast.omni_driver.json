@@ -1,0 +1,44 @@
+{
+  "schemaVersion": 1,
+  "id": "chromecast",
+  "name": "Chromecast, Google TV or Cast speaker (local Cast v2)",
+  "category": "media",
+  "icon": "tv",
+  "transport": { "type": "cast", "port": 8009 },
+  "discovery": [{ "method": "mdns", "service": "_googlecast._tcp", "idTxt": "id" }],
+  "settings": [
+    { "key": "certSha256", "label": "Pinned TLS certificate SHA-256 (stored on first connect)", "secret": true, "help": "A fingerprint of the device's security certificate, saved the first time OmniFlow connects, so another device cannot pretend to be it. You never type it." }
+  ],
+  "statePoll": { "intervalSeconds": 15, "command": { "op": "state" } },
+  "reliability": { "timeoutMs": 6000, "retries": 0 },
+  "capabilities": [
+    { "id": "play", "type": "action", "label": "Play", "command": { "op": "play" } },
+    { "id": "pause", "type": "action", "label": "Pause", "command": { "op": "pause" } },
+    { "id": "play_pause", "type": "action", "label": "Play or pause", "command": { "op": "toggle" } },
+    { "id": "stop", "type": "action", "label": "Stop", "command": { "op": "stop" } },
+    {
+      "id": "volume",
+      "type": "level",
+      "label": "Volume",
+      "params": { "value": { "type": "number", "integer": true, "min": 0, "max": 100 } },
+      "command": { "op": "volume", "level": "{{value}}" },
+      "stateJsonPath": "$.volume"
+    },
+    {
+      "id": "mute",
+      "type": "toggle",
+      "label": "Mute",
+      "command": { "op": "mute", "value": "{{value}}" },
+      "stateJsonPath": "$.muted"
+    },
+    {
+      "id": "playback",
+      "type": "sensor",
+      "label": "Playback (playing, paused, stopped, buffering or idle)",
+      "stateJsonPath": "$.state",
+      "values": ["playing", "paused", "stopped", "buffering", "idle"]
+    },
+    { "id": "app", "type": "sensor", "label": "App on screen", "stateJsonPath": "$.app" },
+    { "id": "title", "type": "sensor", "label": "What is playing", "stateJsonPath": "$.title" }
+  ]
+}

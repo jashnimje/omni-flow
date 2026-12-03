@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "id": "jellyfin_server",
+  "name": "Jellyfin server (local REST API)",
+  "category": "media",
+  "icon": "server",
+  "transport": { "type": "http", "port": 8096, "mediaServer": "jellyfin" },
+  "discovery": [
+    { "method": "udp_broadcast", "port": 7359, "probe": "who is JellyfinServer?", "matchJsonPath": "$.Address", "idJsonPath": "$.Id" }
+  ],
+  "pairing": {
+    "method": "secret",
+    "secret": "apiKey",
+    "instructions": "In Jellyfin open Dashboard, then API keys, add a key named OmniFlow and paste it here."
+  },
+  "settings": [
+    { "key": "apiKey", "label": "Jellyfin API key (made under Dashboard, API keys)", "secret": true, "help": "A key that lets OmniFlow browse this Jellyfin server and control its players. It stays on this phone.\nIn Jellyfin open the menu, then Dashboard, then API keys. Tap the plus, name it OmniFlow, and copy the key it shows." },
+    { "key": "userId", "label": "Jellyfin user id to browse as (optional)", "pattern": "[A-Za-z0-9-]{1,64}", "patternWords": "the id Jellyfin shows for a user, letters, digits and dashes", "help": "Whose libraries OmniFlow lists. Leave it empty to use the first user on the server.\nIn Jellyfin open Dashboard, then Users, tap the user, and copy the userId at the end of the page address." }
+  ],
+  "setup": ["secret:apiKey", "configure:userId?"],
+  "statePoll": { "intervalSeconds": 300, "command": { "path": "/System/Info/Public" } },
+  "reliability": { "timeoutMs": 4000, "retries": 1 },
+  "capabilities": [
+    { "id": "server_name", "type": "sensor", "label": "Server name", "stateJsonPath": "$.ServerName" },
+    { "id": "version", "type": "sensor", "label": "Jellyfin version", "stateJsonPath": "$.Version" }
+  ]
+}

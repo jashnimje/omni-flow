@@ -104,10 +104,9 @@ void main() {
       await pumpScreen(tester, engine, const BoardPage(id: 'desk'));
       expect(engine.callsOf('board.describe').single.$2, {'id': 'desk'});
       expect(find.text('ESP32 · online'), findsOneWidget);
-      expect(
-        find.text('desk_board · 192.168.1.77 · firmware 2'),
-        findsOneWidget,
-      );
+      expect(find.text('desk_board · 192.168.1.77'), findsOneWidget);
+      // What it runs is a line of its own in the card.
+      expect(find.text('Running OmniFlow, firmware 2'), findsOneWidget);
       expect(find.text('Button'), findsOneWidget);
       expect(find.text('GPIO 3 · button to ground'), findsOneWidget);
       expect(find.text('released'), findsOneWidget);

@@ -14,6 +14,14 @@ import '../devices/open_device.dart';
 import '../settings/settings_screen.dart';
 import '../shell/shell.dart';
 import 'home_data.dart';
+
+import 'package:material_symbols_icons/symbols.dart';
+
+import '../../tools/samples/sample_index.dart' show Sample;
+import '../add/add_sensor_page.dart';
+import '../boards/pin_parts.dart';
+import '../help/screen_help.dart';
+import '../tools/tool_providers.dart' show samplesProvider;
 import 'tile_look.dart' show phoneLine;
 
 /// 1.3: one box for search and commands. As the user types, the engine's
@@ -177,6 +185,17 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
     }..removeWhere((_, places) => places.isEmpty);
     final automationPlaces =
         placesBySection.remove(_automationsHeading) ?? const [];
+    final samples = query.isEmpty
+        ? const <Sample>[]
+        : [
+            for (final s
+                in ref.watch(samplesProvider).value ?? const <Sample>[])
+              if (s.matches(query)) s,
+          ].take(5).toList();
+    final parts = query.isEmpty ? const <PinPart>[] : partsMatching(query);
+    final topics = query.isEmpty
+        ? const <HelpTopic>[]
+        : helpTopicsMatching(query).take(4).toList();
     final suggestions = _suggestions(devices, automations, drivers);
     // A reading of what was typed before is not shown for what is typed
     // now, when the new text could not be read.
@@ -195,7 +214,10 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
         matching.isEmpty &&
         scenes.isEmpty &&
         automationPlaces.isEmpty &&
-        placesBySection.isEmpty;
+        placesBySection.isEmpty &&
+        samples.isEmpty &&
+        parts.isEmpty &&
+        topics.isEmpty;
     return ListPage(
       key: const ValueKey('search-list'),
       title: 'Search',
@@ -298,12 +320,55 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
           OmniSectionHeader(section),
           for (final p in places) _placeRow(context, p),
         ],
+        if (parts.isNotEmpty) ...[
+          const OmniSectionHeader('Parts for a board'),
+          for (final part in parts)
+            OmniListRow(
+              key: ValueKey('search-part-${part.name}'),
+              icon: part.icon,
+              title: part.label,
+              subtitle: part.detail,
+              chevron: true,
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => AddSensorPage(part: part),
+                ),
+              ),
+            ),
+        ],
+        if (samples.isNotEmpty) ...[
+          const OmniSectionHeader('Sample programs'),
+          for (final sample in samples)
+            OmniListRow(
+              key: ValueKey('search-sample-${sample.id}'),
+              icon: OmniIcons.board,
+              title: sample.title,
+              subtitle: sample.summary,
+              chevron: true,
+              onTap: () =>
+                  ref.read(shellControllerProvider).open(SampleLink(sample.id)),
+            ),
+        ],
+        if (topics.isNotEmpty) ...[
+          const OmniSectionHeader('Help'),
+          for (final t in topics)
+            OmniListRow(
+              key: ValueKey('search-help-${t.screen.name}-${t.heading}'),
+              icon: Symbols.help_rounded,
+              title: t.heading,
+              subtitle: t.title,
+              chevron: true,
+              onTap: () => showScreenHelp(context, t.screen),
+            ),
+        ],
         if (nothing)
           OmniEmptyState(
             key: const ValueKey('search-none'),
             icon: OmniIcons.search,
             title: 'No results for "${_field.text.trim()}"',
-            message: 'Try a device, a room or an automation name.',
+            message:
+                'Try a device, a room, an automation, or what you want to '
+                'do, like "terminal" or "backup".',
             compact: true,
           ),
         // No commands to try under no results, so a search that found
@@ -388,4 +453,20 @@ List<T> _byHits<T>(List<T> items, int Function(T) hits) {
       if (hits(item) case final n when n > 0) (n, i, item),
   ]..sort((a, b) => a.$1 != b.$1 ? b.$1 - a.$1 : a.$2 - b.$2);
   return [for (final s in scored) s.$3];
+}
+
+/// The board parts whose name or job holds every word of [query], for
+/// search: "motion" finds the motion sensor.
+List<PinPart> partsMatching(String query) {
+  final words = query.toLowerCase().split(RegExp(r'\s+'))
+    ..removeWhere((w) => w.length < 2);
+  if (words.isEmpty) return const [];
+  return [
+    for (final p in PinPart.values)
+      if (p != PinPart.other &&
+          words.every(
+            (w) => '${p.label} ${p.detail} ${p.name}'.toLowerCase().contains(w),
+          ))
+        p,
+  ];
 }

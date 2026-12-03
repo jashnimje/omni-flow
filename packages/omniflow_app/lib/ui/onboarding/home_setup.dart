@@ -469,7 +469,9 @@ class _PermissionRow extends StatelessWidget {
 
 /// The Settings row that opens the home setup again, with how far it got.
 class HomeSetupRow extends ConsumerWidget {
-  const HomeSetupRow({super.key});
+  const HomeSetupRow({super.key, this.divider = true});
+
+  final bool divider;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -486,6 +488,7 @@ class HomeSetupRow extends ConsumerWidget {
                 'you stopped',
       dot: p == null || p.complete ? null : StatusKind.warning,
       chevron: true,
+      divider: divider,
       onTap: () => openHomeSetup(context),
     );
   }

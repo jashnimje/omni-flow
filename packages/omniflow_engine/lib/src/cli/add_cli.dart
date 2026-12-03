@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:args/command_runner.dart';
 
 import '../api/local_client.dart' show EngineConnection;
+import 'api_verb.dart';
 import 'omni_command_runner.dart';
 
 /// Opens the engine the command talks to. Tests pass one of their own.
@@ -19,7 +20,7 @@ const addIncompleteExitCode = 2;
 /// them in `next`. Secrets are read from stdin, hidden on a terminal, and
 /// never taken as arguments. Off a terminal every prompt reads one line of
 /// stdin, so a script can feed the answers.
-class AddCommand extends Command<int> {
+class AddCommand extends Command<int> implements ApiVerb {
   AddCommand({this._connect, StringSink? out, Stream<List<int>>? input})
     : _outOverride = out,
       _inputOverride = input {
@@ -95,6 +96,15 @@ class AddCommand extends Command<int> {
 
   @override
   String get name => 'add';
+
+  @override
+  Iterable<String> get apiCommands => const [
+    'thing.add',
+    'thing.next',
+    'thing.configure',
+    'device.pair',
+    'secret.set',
+  ];
 
   @override
   String get description =>

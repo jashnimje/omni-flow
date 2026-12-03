@@ -9,7 +9,10 @@ import '../home/mode_picker.dart' show modeIcon;
 
 /// The Settings row that opens [AlertsPage].
 class AlertsSettingsRow extends StatelessWidget {
-  const AlertsSettingsRow({super.key, this.divider = true});
+  const AlertsSettingsRow({super.key, this.mode, this.divider = true});
+
+  /// The house mode in words, when the engine has modes.
+  final String? mode;
 
   /// False when it is the group's last row.
   final bool divider;
@@ -18,8 +21,11 @@ class AlertsSettingsRow extends StatelessWidget {
   Widget build(BuildContext context) => OmniListRow(
     key: const ValueKey('settings-alerts'),
     icon: OmniIcons.notifications,
-    title: 'Alerts and modes',
-    subtitle: 'Not answering and low battery alerts, house modes',
+    title: 'Alerts and mode',
+    subtitle: mode == null
+        ? 'Not answering and low battery alerts, house modes'
+        : 'Mode is $mode. Alerts when a device stops answering',
+    subtitleLines: 2,
     chevron: true,
     divider: divider,
     onTap: () =>

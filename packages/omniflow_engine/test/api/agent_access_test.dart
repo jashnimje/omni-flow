@@ -8,6 +8,7 @@ import 'package:omniflow_engine/omniflow_engine.dart';
 import 'package:test/test.dart';
 
 import '../devices/fake_mdns.dart';
+import '../support/fake_net.dart';
 
 const _light = {
   'schemaVersion': 1,
@@ -166,6 +167,10 @@ void main() {
         home: home,
         secrets: InMemorySecretStore(),
         mdns: MdnsDiscovery(client: () => FakeMdns(const [])),
+        // The network tools scan and time a download: keep them off the
+        // network.
+        net: FakeNet(),
+        speedServer: (_) => FakeSpeedServer(),
       );
       addTearDown(() async {
         await engine.close();

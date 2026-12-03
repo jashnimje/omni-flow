@@ -4,6 +4,7 @@ import '../manifest/validation.dart';
 import '../template/template_renderer.dart';
 import 'aligned_times.dart' show checkAlignedInterval;
 import 'event_match.dart';
+import 'fade_step.dart' show checkFadeNode;
 import 'hold_triggers.dart' show checkHeldOn;
 import 'message_parts.dart';
 import 'people_triggers.dart';
@@ -302,6 +303,11 @@ final Map<String, NodeType> builtInNodeTypes = {
       checkMqttPublish(c, p, i, r.mqttBrokers);
       _templates(c, p, i);
     }),
+    // Steps a light from where it is to a brightness, white or colour.
+    NodeType('light_fade', NodeCategory.action, [
+      'out',
+      'error',
+    ], checkFadeNode),
     NodeType('speak', NodeCategory.action, ['out', 'error'], (c, p, i, _) {
       _string(c, 'text', p, i);
       _templates(c, p, i);

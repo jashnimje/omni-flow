@@ -1,5 +1,69 @@
-/// The four tabs, in the order of the navigation bar.
-enum ShellTab { home, automations, devices, settings }
+/// The five tabs, in the order of the navigation bar.
+enum ShellTab { home, automations, devices, make, settings }
+
+/// A screen with a link of its own and nothing to name in it, as
+/// `/make/terminal`. Its path starts with the tab it opens on, so a link
+/// reads by purpose. [aliases] are the older paths that still open it.
+enum AppScreen {
+  // Home.
+  week(ShellTab.home, '/home/week', ['/settings/activity']),
+
+  // Automations.
+  scenes(ShellTab.automations, '/automations/scenes'),
+  ideas(ShellTab.automations, '/automations/ideas'),
+  removed(ShellTab.automations, '/automations/removed'),
+  waiting(ShellTab.automations, '/automations/waiting'),
+  followSun(ShellTab.automations, '/automations/follow-the-sun', [
+    '/settings/sun-lighting',
+  ]),
+  awayLighting(ShellTab.automations, '/automations/away-lighting', [
+    '/settings/away-lighting',
+  ]),
+  savedValues(ShellTab.automations, '/automations/saved-values', [
+    '/settings/variables',
+  ]),
+
+  // Devices.
+  addSensor(ShellTab.devices, '/devices/add/sensor'),
+  tags(ShellTab.devices, '/devices/tags', ['/settings/tags']),
+
+  // Make.
+  terminal(ShellTab.make, '/make/terminal', ['/settings/maker-tools']),
+  bluetooth(ShellTab.make, '/make/bluetooth'),
+  samples(ShellTab.make, '/make/samples'),
+  learn(ShellTab.make, '/make/learn'),
+  calculators(ShellTab.make, '/make/calculators'),
+  pinouts(ShellTab.make, '/make/pinouts'),
+  networkScanner(ShellTab.make, '/make/network'),
+  ping(ShellTab.make, '/make/ping'),
+  wake(ShellTab.make, '/make/wake'),
+  speedTest(ShellTab.make, '/make/speed-test'),
+  wifiChannels(ShellTab.make, '/make/wifi-channels'),
+
+  // Settings.
+  rooms(ShellTab.settings, '/settings/rooms'),
+  homeLocation(ShellTab.settings, '/settings/home-location'),
+  alerts(ShellTab.settings, '/settings/alerts'),
+  appearance(ShellTab.settings, '/settings/appearance'),
+  phoneSetup(ShellTab.settings, '/settings/phone-setup'),
+  hub(ShellTab.settings, '/settings/home-runs-on', ['/settings/hub']),
+  about(ShellTab.settings, '/settings/about', ['/settings/updates']),
+  agents(ShellTab.settings, '/settings/agents');
+
+  const AppScreen(this.tab, this.path, [this.aliases = const []]);
+
+  final ShellTab tab;
+  final String path;
+  final List<String> aliases;
+
+  /// The screen at [path], its own or an alias.
+  static AppScreen? at(String path) {
+    for (final s in values) {
+      if (s.path == path || s.aliases.contains(path)) return s;
+    }
+    return null;
+  }
+}
 
 /// A place in the app a notification, a deep link or another screen can
 /// open. Each has a location (`/device/desk_lamp`) that survives an Android
@@ -24,17 +88,26 @@ sealed class ShellLink {
       return null;
     }
     final parts = uri.pathSegments.where((s) => s.isNotEmpty).toList();
+    if (AppScreen.at('/${parts.join('/')}') case final screen?) {
+      return ScreenLink(screen);
+    }
     return switch (parts) {
       [] || ['home'] => const TabLink(ShellTab.home),
       ['automations'] => const TabLink(ShellTab.automations),
       ['automations', 'import'] => const ImportLink(),
       ['devices'] => const TabLink(ShellTab.devices),
+      ['make'] => const TabLink(ShellTab.make),
       ['settings'] => const TabLink(ShellTab.settings),
-      ['search'] => const SearchLink(),
-      ['add'] => const AddLink(),
-      ['add', 'wiz'] => const WizImportLink(),
+      ['search'] || ['home', 'search'] => const SearchLink(),
+      ['add'] || ['devices', 'add'] => const AddLink(),
+      ['add', 'wiz'] || ['devices', 'add', 'wiz'] => const WizImportLink(),
+      ['make', 'plug-in'] || ['settings', 'usb'] => const PlugInBoardLink(),
+      ['make', 'firmware'] => const FirmwareLink(),
+      ['make', 'sample', final id] => SampleLink(id),
+      ['make', 'pinout', final id] => PinoutLink(id),
+      ['settings', 'houses'] => const HousesLink(),
       ['settings', 'developer'] => const DeveloperLink(),
-      ['settings', 'security'] => const SecurityLink(),
+      ['settings', 'security'] || ['home', 'security'] => const SecurityLink(),
       ['settings', 'mqtt'] => const MqttLink(),
       ['settings', 'webhooks'] => const WebhooksLink(),
       ['settings', 'backup'] => const BackupLink(),
@@ -45,8 +118,10 @@ sealed class ShellLink {
       ['review', final id] => ReviewLink(id),
       ['device', final id] => DeviceLink(id),
       ['device', final id, 'history', final key] => HistoryLink(id, key),
-      ['logbook'] => const LogbookLink(),
-      ['energy'] => const EnergyLink(),
+      ['logbook'] || ['home', 'logbook'] => const LogbookLink(),
+      ['energy'] ||
+      ['home', 'energy'] ||
+      ['settings', 'energy'] => const EnergyLink(),
       _ => null,
     };
   }
@@ -77,6 +152,27 @@ class TabLink extends ShellLink {
   String get location => '/${tab.name}';
 }
 
+/// One of the [AppScreen]s.
+class ScreenLink extends ShellLink {
+  const ScreenLink(this.screen);
+
+  final AppScreen screen;
+
+  @override
+  ShellTab get tab => screen.tab;
+
+  @override
+  String get location => screen.path;
+}
+
+/// A link that runs a step over a tab rather than pushing a page: the add
+/// flow, a sheet. [onShownTab] runs it on the tab the user is on.
+sealed class ActionLink extends ShellLink {
+  const ActionLink();
+
+  bool get onShownTab => false;
+}
+
 /// Search and commands, on Home.
 class SearchLink extends ShellLink {
   const SearchLink();
@@ -89,8 +185,11 @@ class SearchLink extends ShellLink {
 }
 
 /// The add flow, opened on the tab the user is on.
-class AddLink extends ShellLink {
+class AddLink extends ActionLink {
   const AddLink();
+
+  @override
+  bool get onShownTab => true;
 
   @override
   ShellTab get tab => ShellTab.devices;
@@ -100,14 +199,76 @@ class AddLink extends ShellLink {
 }
 
 /// Add, From the WiZ app, as a share from the WiZ app opens it.
-class WizImportLink extends ShellLink {
+class WizImportLink extends ActionLink {
   const WizImportLink();
+
+  @override
+  bool get onShownTab => true;
 
   @override
   ShellTab get tab => ShellTab.devices;
 
   @override
   String get location => '/add/wiz';
+}
+
+/// Make's +: plug a board into this phone and set it up.
+class PlugInBoardLink extends ActionLink {
+  const PlugInBoardLink();
+
+  @override
+  ShellTab get tab => ShellTab.make;
+
+  @override
+  String get location => '/make/plug-in';
+}
+
+/// Make, Put OmniFlow on a board.
+class FirmwareLink extends ActionLink {
+  const FirmwareLink();
+
+  @override
+  ShellTab get tab => ShellTab.make;
+
+  @override
+  String get location => '/make/firmware';
+}
+
+/// Settings, Houses: every house, with Add a house.
+class HousesLink extends ActionLink {
+  const HousesLink();
+
+  @override
+  ShellTab get tab => ShellTab.settings;
+
+  @override
+  String get location => '/settings/houses';
+}
+
+/// One sample program, by its id.
+class SampleLink extends ShellLink {
+  const SampleLink(this.id);
+
+  final String id;
+
+  @override
+  ShellTab get tab => ShellTab.make;
+
+  @override
+  String get location => '/make/sample/${ShellLink._seg(id)}';
+}
+
+/// One board's pinout, by its map id (`esp32_devkitc`).
+class PinoutLink extends ShellLink {
+  const PinoutLink(this.board);
+
+  final String board;
+
+  @override
+  ShellTab get tab => ShellTab.make;
+
+  @override
+  String get location => '/make/pinout/${ShellLink._seg(board)}';
 }
 
 /// Automations, Add from a file: an automation or a template someone
@@ -122,7 +283,7 @@ class ImportLink extends ShellLink {
   String get location => '/automations/import';
 }
 
-/// Settings, Developer (packets, run log, drivers, engine).
+/// Settings, For developers (packets, run log, drivers, engine).
 class DeveloperLink extends ShellLink {
   const DeveloperLink();
 
@@ -194,7 +355,7 @@ class LogbookLink extends ShellLink {
   ShellTab get tab => ShellTab.home;
 
   @override
-  String get location => '/logbook';
+  String get location => '/home/logbook';
 }
 
 /// The Energy page: each plug, the price, and cost over time.
@@ -205,7 +366,7 @@ class EnergyLink extends ShellLink {
   ShellTab get tab => ShellTab.home;
 
   @override
-  String get location => '/energy';
+  String get location => '/home/energy';
 }
 
 /// One device key's history chart.
@@ -251,8 +412,8 @@ class BackupLink extends ShellLink {
   String get location => share ? '/settings/backup/share' : '/settings/backup';
 }
 
-/// Settings, Security: arm, disarm and the sensors and sirens. The alarm's
-/// notification opens it.
+/// Settings, Security setup: arm, disarm and the sensors and sirens. The
+/// alarm's notification opens it.
 class SecurityLink extends ShellLink {
   const SecurityLink();
 
@@ -263,7 +424,7 @@ class SecurityLink extends ShellLink {
   String get location => '/settings/security';
 }
 
-/// Settings, Message brokers: the MQTT brokers and their topic browser.
+/// Settings, Connections, MQTT: the brokers and their topic browser.
 class MqttLink extends ShellLink {
   const MqttLink();
 
@@ -274,7 +435,7 @@ class MqttLink extends ShellLink {
   String get location => '/settings/mqtt';
 }
 
-/// Settings, Webhooks: what other services call on the hub.
+/// Settings, Connections, Webhooks: what other services call on the hub.
 class WebhooksLink extends ShellLink {
   const WebhooksLink();
 

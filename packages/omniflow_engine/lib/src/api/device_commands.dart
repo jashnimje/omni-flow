@@ -14,6 +14,7 @@ import 'thing_setup.dart';
 import 'things_runtime.dart';
 import 'versions.dart' show TurnedOffByRemoval;
 import '../dag/web_request.dart';
+import '../devices/atv/atv_channel.dart' show atvRemotePinOnAdb;
 import '../devices/board.dart';
 import '../devices/device.dart';
 import '../devices/device_service.dart';
@@ -318,9 +319,12 @@ class DeviceCommands {
     for (final MapEntry(:key, :value) in changes.entries) {
       value == null ? merged.remove(key) : merged[key] = value;
     }
-    _checkSettings(manifest, {
-      for (final key in changes.keys) key: merged[key],
-    }, pins: merged['pins']);
+    _checkSettings(
+      manifest,
+      {for (final key in changes.keys) key: merged[key]},
+      pins: merged['pins'],
+      board: merged[boardTypeSetting],
+    );
     if (device.driverId == nfcTagDriverId && changes.containsKey('uid')) {
       await _checkTagUid(id, merged);
     }
@@ -366,11 +370,13 @@ class DeviceCommands {
   }
 
   /// Plain settings of [manifest] only, never a secret. A board's [pins]
-  /// (all of them, when only some settings are checked) must parse.
+  /// (all of them, when only some settings are checked) must parse, on the
+  /// GPIOs of the [board] type it reported.
   void _checkSettings(
     DriverManifest manifest,
     Map<String, Object?> settings, {
     Object? pins,
+    Object? board,
   }) {
     for (final key in settings.keys) {
       final spec = manifest.settings.where((s) => s.key == key).firstOrNull;
@@ -388,6 +394,7 @@ class DeviceCommands {
       parseBoardPins(
         pins ?? settings['pins'],
         reserved: {for (final c in manifest.capabilities) c.id},
+        gpio: boardGpioOf(board: board),
       );
     }
     if (manifest.id == nfcTagDriverId &&
@@ -480,6 +487,11 @@ class DeviceCommands {
     // over to a device re-added under the same id, which has no key.
     _core.tv.forget(id);
     _core.adb.forget(id);
+    for (final forget in _core.forgetters) {
+      forget(id);
+    }
+    // An ADB TV's remote pin is not one of its declared settings.
+    await _core.secrets.delete(deviceSecretKey(id, atvRemotePinOnAdb));
     _core.flows.deviceStates.remove(id);
     _pairedHere.remove(id);
     await _core.serial.release(id);
@@ -597,6 +609,9 @@ class DeviceCommands {
     // A TV connection was opened with the old key or certificate pin.
     if (manifest.transport.type == TransportType.websocket) {
       _core.tv.forget(device.id);
+    }
+    for (final forget in _core.forgetters) {
+      forget(device.id);
     }
     return {'stored': deviceSecretKey(device.id, key)};
   }

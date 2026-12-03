@@ -183,6 +183,15 @@ Future<RuleStep?> pickStep(
       subtitle: 'to a Mac, Home Assistant or any web address',
       warning: true,
     ),
+    'fade': form(
+      dv,
+      'pick-fade',
+      'Fade a light',
+      LightIcons.fade,
+      (c) => fadeStepForm(c, words.things),
+      subtitle: 'to a brightness, a white or a colour, over minutes',
+      keywords: 'dim wake up bedtime sunrise slowly',
+    ),
     'publish': form(
       d,
       'pick-publish',

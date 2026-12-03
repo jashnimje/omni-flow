@@ -12,7 +12,14 @@ import '../design/design.dart';
 import 'usb_board.dart';
 import 'add_pin_page.dart';
 import 'board_extras.dart';
+import 'board_maps.dart' show boardMapFor;
 import 'board_pins.dart';
+import '../make/make_screen.dart' show lastBoardProvider;
+import '../tools/samples_page.dart' show SamplesPage;
+import '../tools/serial_ports_page.dart' show SerialPortsPage;
+import '../tools/tools_page.dart' show PinoutPage, PinoutsPage;
+
+import 'package:material_symbols_icons/symbols.dart';
 
 /// Saves [pins] as the whole pin set of board [id] and reloads the devices.
 /// [quiet] leaves a refusal for the caller to show inline.
@@ -56,6 +63,10 @@ class _BoardPageState extends ConsumerState<BoardPage> {
   void initState() {
     super.initState();
     unawaited(_describe());
+    // Make offers to carry on with the board opened last.
+    Future.microtask(() {
+      if (mounted) ref.read(lastBoardProvider.notifier).set(widget.id);
+    });
   }
 
   /// Quiet: an offline board is a state of this page, not a snackbar.
@@ -223,32 +234,8 @@ class _BoardPageState extends ConsumerState<BoardPage> {
             onPressed: () => _more(device),
           ),
         ],
-        banners: [
-          if (asleep)
-            OmniBanner.info(
-              key: const ValueKey('board-asleep'),
-              'The board is asleep to save its battery. It wakes'
-              '${wakesAt == null ? '' : ' at ${timeOfDayText(ref.watch(hour12Provider), wakesAt.toLocal())}'}, '
-              'sends its readings and sleeps again, and takes commands '
-              'while it is awake.',
-            )
-          else if (failed)
-            OmniBanner.error(
-              key: const ValueKey('board-offline'),
-              'The board is not answering, so OmniFlow cannot read what it '
-              'offers. Check it has power and is on the same Wi-Fi.',
-              actionLabel: 'Try again',
-              onAction: _describe,
-            )
-          else if (info != null && !info.live)
-            OmniBanner.warning(
-              key: const ValueKey('board-stale'),
-              'The board is not answering. This is what it reported'
-              '${info.seenAt == null ? '' : ' at ${timeOfDayText(ref.watch(hour12Provider), info.seenAt!)}'}.',
-              actionLabel: 'Try again',
-              onAction: _describe,
-            ),
-        ],
+        // The board's state is a line inside the hero, there from the
+        // first frame, so nothing below moves when the board answers.
         hero: OmniHeroCard(
           key: const ValueKey('board-hero'),
           tone: online ? HeroTone.accent : HeroTone.problem,
@@ -263,29 +250,64 @@ class _BoardPageState extends ConsumerState<BoardPage> {
           subtitle: [
             ?info?.node ?? device['stableId'] as String?,
             ?device['host'] as String?,
-            if (info?.firmware != null) 'firmware ${info!.firmware}',
           ].join(' · '),
+          child: _StatusLine(
+            key: ValueKey(
+              asleep
+                  ? 'board-asleep'
+                  : info == null && !failed
+                  ? 'board-reading'
+                  : failed
+                  ? 'board-offline'
+                  : !info!.live
+                  ? 'board-stale'
+                  : 'board-answering',
+            ),
+            tone: online ? HeroTone.accent : HeroTone.problem,
+            text: asleep
+                ? 'Asleep to save its battery. It wakes'
+                      '${wakesAt == null ? '' : ' at ${timeOfDayText(ref.watch(hour12Provider), wakesAt.toLocal())}'}'
+                      ', reports and sleeps again'
+                : info == null && !failed
+                ? 'Asking the board what it runs'
+                : failed
+                ? 'Check it has power and is on the same Wi-Fi'
+                : !info!.live
+                ? 'Showing what it said'
+                      '${info.seenAt == null ? '' : ' at ${timeOfDayText(ref.watch(hour12Provider), info.seenAt!)}'}'
+                : 'Running OmniFlow'
+                      '${info.firmware == null ? '' : ', firmware ${info.firmware}'}',
+            action: asleep
+                ? null
+                : info == null && !failed
+                ? 'Reading'
+                : failed || !info!.live
+                ? 'Try again'
+                : 'Read again',
+            onRetry: asleep || (info == null && !failed) ? null : _describe,
+          ),
         ),
         children: (context) => [
           for (final w in _warnings)
             OmniBanner.warning(w, key: ValueKey('pin-warning-$w')),
           // With no pins the empty state carries the one Add button.
           OmniSectionHeader(
-            'Pins',
-            actionLabel: pins.isEmpty ? null : 'Add pin',
+            'Parts',
+            actionLabel: pins.isEmpty ? null : 'Add',
             onAction: pins.isEmpty ? null : _addPin,
           ),
           if (pins.isEmpty)
             OmniEmptyState(
               key: const ValueKey('pins-empty'),
               icon: OmniIcons.board,
-              title: 'No pins yet',
+              title: 'Nothing wired yet',
               message:
                   'Add the button, relay or sensor you wired to it, and it '
                   'shows up here and in automations.',
               padding: const EdgeInsets.symmetric(vertical: OmniSpace.lg),
               action: OmniButton.ghost(
-                label: 'Add a pin',
+                key: const ValueKey('board-add-part'),
+                label: 'Add a sensor or button',
                 icon: OmniIcons.add,
                 onPressed: _addPin,
               ),
@@ -317,6 +339,49 @@ class _BoardPageState extends ConsumerState<BoardPage> {
                     : null,
                 onTap: () => _pinSheet(device, p),
               ),
+          const OmniSectionHeader('For this board'),
+          OmniListRow(
+            key: const ValueKey('board-pinout'),
+            icon: Symbols.memory_rounded,
+            title: 'Pinout',
+            subtitle: switch (boardMapFor(info?.board)) {
+              final map? => 'Every pin of the ${map.name}, seen from above',
+              null => 'Find your board among the pinouts',
+            },
+            chevron: true,
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => switch (boardMapFor(info?.board)) {
+                  final map? => PinoutPage(map: map),
+                  null => const PinoutsPage(),
+                },
+              ),
+            ),
+          ),
+          OmniListRow(
+            key: const ValueKey('board-terminal'),
+            icon: OmniIcons.terminal,
+            title: 'Serial terminal',
+            subtitle: 'What it prints, with it plugged in over USB',
+            chevron: true,
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) =>
+                    SerialPortsPage(board: '${device['name'] ?? widget.id}'),
+              ),
+            ),
+          ),
+          OmniListRow(
+            key: const ValueKey('board-samples'),
+            icon: Symbols.code_rounded,
+            title: 'Sample programs',
+            subtitle: 'Programs to try on it, with their wiring',
+            chevron: true,
+            divider: false,
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(builder: (_) => const SamplesPage()),
+            ),
+          ),
           if (_readings(state) case final readings
               when readings.isNotEmpty) ...[
             const OmniSectionHeader('Readings'),
@@ -413,5 +478,55 @@ class _BoardPageState extends ConsumerState<BoardPage> {
         ? 'GPIO ${set.pins.values.single}'
         : set.pins.entries.map((e) => '${e.key} ${e.value}').join(', ');
     return [if (chip.isNotEmpty) chip, pins, BoardExtras.job(type)].join(' · ');
+  }
+}
+
+/// The board's state in the hero: what it runs, or why it is not
+/// answering, with the button that asks it again. The button is there
+/// from the first frame and the words keep two lines, so the page holds
+/// its place when the board's answer comes in.
+class _StatusLine extends StatelessWidget {
+  const _StatusLine({
+    super.key,
+    required this.text,
+    required this.tone,
+    required this.action,
+    this.onRetry,
+  });
+
+  final String text;
+  final HeroTone tone;
+
+  /// The button's word: Try again, Read again, or Reading while it asks.
+  final String? action;
+  final VoidCallback? onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = OmniPalette.of(context);
+    final colour = tone == HeroTone.problem
+        ? palette.bad
+        : palette.onAccentSoft;
+    final style = OmniText.caption.copyWith(color: colour);
+    final twoLines =
+        MediaQuery.textScalerOf(context).scale(style.fontSize!) *
+        (style.height ?? 1.43) *
+        2;
+    return ConstrainedBox(
+      constraints: BoxConstraints(
+        minHeight: twoLines > OmniSpace.target ? twoLines : OmniSpace.target,
+      ),
+      child: Row(
+        children: [
+          Expanded(child: Text(text, style: style)),
+          if (action case final label?)
+            TextButton(
+              key: const ValueKey('board-retry'),
+              onPressed: onRetry,
+              child: Text(label),
+            ),
+        ],
+      ),
+    );
   }
 }

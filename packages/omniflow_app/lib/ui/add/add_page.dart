@@ -7,12 +7,12 @@ import '../../api/engine_calls.dart';
 import '../../state/device_features.dart';
 import '../../state/providers.dart';
 import '../boards/firmware_sheet.dart';
-import '../tools/tools_page.dart' show MakerToolsPage;
 import '../boards/usb_board.dart';
 import '../design/design.dart';
 import '../tags/tags_page.dart' show showAddTagSheet;
 import 'add_by_hand_page.dart';
 import 'add_phone_page.dart';
+import 'add_sensor_page.dart';
 import 'driver_kinds.dart';
 import 'guided_steps_page.dart';
 import 'wiz_import_page.dart';
@@ -260,7 +260,10 @@ class _AddPageState extends ConsumerState<AddPage> {
               AddKindGrid(
                 tiles: [
                   for (final k in addKinds)
-                    if (k.id == 'phones' || _drivers.values.any(k.has))
+                    // A sensor wired to a board needs no driver of its own.
+                    if (k.id == 'phones' ||
+                        k.id == 'sensors' ||
+                        _drivers.values.any(k.has))
                       AddKindTile(
                         key: ValueKey(
                           k.id == 'phones'
@@ -269,9 +272,15 @@ class _AddPageState extends ConsumerState<AddPage> {
                         ),
                         icon: k.icon,
                         title: k.title,
-                        onTap: () => k.id == 'phones'
-                            ? openAddPhone(context)
-                            : _byHand(kind: k.id),
+                        onTap: () => switch (k.id) {
+                          'phones' => openAddPhone(context),
+                          'sensors' => Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => const AddSensorPage(),
+                            ),
+                          ),
+                          _ => _byHand(kind: k.id),
+                        },
                       ),
                   if (features.nfc)
                     AddKindTile(
@@ -338,24 +347,12 @@ class _AddPageState extends ConsumerState<AddPage> {
                     title: 'Put the OmniFlow program on a board',
                     subtitle:
                         'A board runs one small program, called firmware. '
-                        'Write OmniFlow\'s, or your own, over USB',
+                        'Install OmniFlow\'s, or your own, over USB',
                     subtitleLines: 2,
                     chevron: true,
                     onTap: () => showFirmwareSheet(context),
                   ),
                 ],
-                OmniListRow(
-                  key: const ValueKey('add-maker-tools'),
-                  icon: OmniIcons.handyman,
-                  title: 'Maker tools',
-                  subtitle: 'Sample programs, a serial terminal and pinouts',
-                  chevron: true,
-                  onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder: (_) => const MakerToolsPage(),
-                    ),
-                  ),
-                ),
                 OmniListRow(
                   key: const ValueKey('add-by-driver'),
                   icon: OmniIcons.more,

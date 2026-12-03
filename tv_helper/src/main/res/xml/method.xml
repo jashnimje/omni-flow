@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- OmniFlow's keyboard: no settings screen and no subtypes. It types only
+     what the phone sends over ADB. -->
+<input-method xmlns:android="http://schemas.android.com/apk/res/android" />

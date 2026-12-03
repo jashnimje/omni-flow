@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:args/command_runner.dart';
 
+import 'api_verb.dart';
 import 'omni_command_runner.dart';
 import 'one_shot.dart';
 
@@ -20,7 +21,10 @@ class WizCommand extends Command<int> {
 }
 
 /// `omni wiz import FILE|URL`: adds every light of a WiZ home export.
-class _WizImport extends Command<int> {
+class _WizImport extends Command<int> with SendsApiCommand {
+  @override
+  String get apiCommand => 'wiz.import';
+
   _WizImport() {
     argParser.addOption(
       'window-ms',

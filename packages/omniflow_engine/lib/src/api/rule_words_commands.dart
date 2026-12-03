@@ -259,7 +259,7 @@ class RuleWordParts {
   /// A step as a row reads it, with the device, the value, the time or the
   /// text a tap edits on its own.
   List<Map<String, Object?>> step(Map<String, Object?> s) {
-    if (houseStepWords(s) case final words?) {
+    if (houseStepWords(s, nameOf: words.name) case final words?) {
       return [_piece(_capital(words), 'form')];
     }
     if (s['do'] case final String ref) {
@@ -333,7 +333,16 @@ class RuleWordParts {
     // A step the engine has no words for is left to the app.
     if (said == '$s') throw StateError('no words for $s');
     final text = _capital(said);
-    const forms = {'ask', 'get', 'text', 'math', 'date', 'forEach', 'http'};
+    const forms = {
+      'ask',
+      'get',
+      'text',
+      'math',
+      'date',
+      'forEach',
+      'http',
+      'fade',
+    };
     return [_piece(text, s.keys.any(forms.contains) ? 'form' : null)];
   }
 

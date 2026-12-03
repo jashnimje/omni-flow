@@ -12,11 +12,32 @@
     "pairingTimeoutMs": 60000
   },
   "settings": [
-    { "key": "token", "label": "Pairing token (issued when you allow OmniFlow on the TV)", "secret": true, "help": "The key the TV gives OmniFlow when you allow it. You never type it: pair the TV and choose Allow on the TV screen, and it is saved on this phone." },
-    { "key": "certSha256", "label": "Pinned TLS certificate SHA-256 (stored on first connect)", "secret": true, "help": "A fingerprint of the TV's security certificate, saved the first time OmniFlow connects, so another device cannot pretend to be the TV. You never type it." }
+    {
+      "key": "token",
+      "label": "Pairing token (issued when you allow OmniFlow on the TV)",
+      "secret": true,
+      "help": "The key the TV gives OmniFlow when you allow it. You never type it: pair the TV and choose Allow on the TV screen, and it is saved on this phone."
+    },
+    {
+      "key": "certSha256",
+      "label": "Pinned TLS certificate SHA-256 (stored on first connect)",
+      "secret": true,
+      "help": "A fingerprint of the TV's security certificate, saved the first time OmniFlow connects, so another device cannot pretend to be the TV. You never type it."
+    },
+    {
+      "key": "mac",
+      "label": "MAC address, for Wake-on-LAN (optional)",
+      "help": "The TV's hardware address, used to turn it on over Wi-Fi. OmniFlow fills it in when the TV gives it at pairing. Otherwise, on the TV open Settings, then About or Network, and look for MAC address, six pairs like 3c:2e:ff:11:22:33."
+    }
   ],
-  "setup": ["pair"],
-  "reliability": { "timeoutMs": 3000, "retries": 1 },
+  "setup": [
+    "pair",
+    "configure:mac?"
+  ],
+  "reliability": {
+    "timeoutMs": 3000,
+    "retries": 1
+  },
   "capabilities": [
     {
       "id": "remote",
@@ -35,16 +56,164 @@
         }
       }
     },
-    { "id": "volume_up", "type": "action", "label": "Volume up", "command": { "key": "KEY_VOLUP" } },
-    { "id": "volume_down", "type": "action", "label": "Volume down", "command": { "key": "KEY_VOLDOWN" } },
-    { "id": "mute", "type": "action", "label": "Mute", "command": { "key": "KEY_MUTE" } },
-    { "id": "power", "type": "action", "label": "Power key", "command": { "key": "KEY_POWER" } },
+    {
+      "id": "volume_up",
+      "type": "action",
+      "label": "Volume up",
+      "command": {
+        "key": "KEY_VOLUP"
+      }
+    },
+    {
+      "id": "volume_down",
+      "type": "action",
+      "label": "Volume down",
+      "command": {
+        "key": "KEY_VOLDOWN"
+      }
+    },
+    {
+      "id": "mute",
+      "type": "action",
+      "label": "Mute",
+      "command": {
+        "key": "KEY_MUTE"
+      }
+    },
+    {
+      "id": "power",
+      "type": "action",
+      "label": "Power key",
+      "command": {
+        "key": "KEY_POWER"
+      }
+    },
     {
       "id": "launch_app",
       "type": "action",
       "label": "Launch app",
-      "params": { "app": { "type": "string", "pattern": "[A-Za-z0-9][A-Za-z0-9._]{1,127}" } },
-      "command": { "launch": "{{app}}", "actionType": "DEEP_LINK" }
+      "params": {
+        "app": {
+          "type": "string",
+          "pattern": "[A-Za-z0-9][A-Za-z0-9._]{1,127}"
+        }
+      },
+      "command": {
+        "launch": "{{app}}",
+        "actionType": "DEEP_LINK"
+      }
+    },
+    {
+      "id": "play",
+      "type": "action",
+      "label": "Play",
+      "command": {
+        "key": "KEY_PLAY"
+      }
+    },
+    {
+      "id": "pause",
+      "type": "action",
+      "label": "Pause",
+      "command": {
+        "key": "KEY_PAUSE"
+      }
+    },
+    {
+      "id": "stop",
+      "type": "action",
+      "label": "Stop",
+      "command": {
+        "key": "KEY_STOP"
+      }
+    },
+    {
+      "id": "rewind",
+      "type": "action",
+      "label": "Rewind",
+      "command": {
+        "key": "KEY_REWIND"
+      }
+    },
+    {
+      "id": "fast_forward",
+      "type": "action",
+      "label": "Fast forward",
+      "command": {
+        "key": "KEY_FF"
+      }
+    },
+    {
+      "id": "channel_up",
+      "type": "action",
+      "label": "Channel up",
+      "command": {
+        "key": "KEY_CHUP"
+      }
+    },
+    {
+      "id": "channel_down",
+      "type": "action",
+      "label": "Channel down",
+      "command": {
+        "key": "KEY_CHDOWN"
+      }
+    },
+    {
+      "id": "source",
+      "type": "action",
+      "label": "Input source",
+      "command": {
+        "key": "KEY_SOURCE"
+      }
+    },
+    {
+      "id": "switch_input",
+      "type": "action",
+      "label": "Switch input",
+      "params": {
+        "input": {
+          "type": "enum",
+          "values": [
+            "hdmi1",
+            "hdmi2",
+            "hdmi3",
+            "hdmi4"
+          ]
+        }
+      },
+      "command": {
+        "key": "{{input}}",
+        "keyMap": {
+          "hdmi1": "KEY_HDMI1",
+          "hdmi2": "KEY_HDMI2",
+          "hdmi3": "KEY_HDMI3",
+          "hdmi4": "KEY_HDMI4"
+        }
+      }
+    },
+    {
+      "id": "type_text",
+      "type": "action",
+      "label": "Type text",
+      "highRisk": true,
+      "params": {
+        "text": {
+          "type": "string",
+          "pattern": "[^\\x00-\\x1f\\x7f]{1,1000}"
+        }
+      },
+      "command": {
+        "text": "{{text}}"
+      }
+    },
+    {
+      "id": "wake_on_lan",
+      "type": "action",
+      "label": "Turn on (Wake-on-LAN)",
+      "command": {
+        "wakeOnLan": true
+      }
     }
   ]
 }

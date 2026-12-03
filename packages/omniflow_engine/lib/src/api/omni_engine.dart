@@ -48,7 +48,9 @@ import 'state_commands.dart';
 import 'stored_flows.dart';
 import 'things_runtime.dart';
 import 'tv_commands.dart';
+import 'tv_media_runtime.dart';
 import 'tv_pointer_commands.dart';
+import 'update_check.dart';
 import '../dag/flow_engine.dart';
 import '../devices/adb/adb_channel.dart';
 import '../devices/board.dart';
@@ -66,6 +68,9 @@ import '../devices/tuya_channel.dart';
 import '../devices/tv/tv_channel.dart';
 import '../devices/wiz_learner.dart';
 import '../manifest/driver_manifest.dart';
+import '../net/net_commands.dart';
+import '../net/net_platform.dart';
+import '../net/speed_test.dart';
 import '../manifest/driver_registry.dart';
 import '../manifest/validation.dart' show ValidationIssue;
 import '../storage/database.dart';
@@ -140,7 +145,8 @@ class OmniEngine {
   }
 
   /// Opens the engine whose data lives in [home]. Tests pass [mdns] and
-  /// [tuyaDiscovery] so discovery and address healing stay off the network.
+  /// [tuyaDiscovery] so discovery and address healing stay off the network,
+  /// and [latestRelease] so an update check reads a fixture.
   static Future<OmniEngine> open({
     required Directory home,
     required SecretStore secrets,
@@ -149,6 +155,9 @@ class OmniEngine {
     MdnsDiscovery? mdns,
     TuyaDiscovery? tuyaDiscovery,
     SerialLinks? serialLinks,
+    NetPlatform? net,
+    SpeedServer Function(String base)? speedServer,
+    FetchLatestRelease? latestRelease,
   }) async {
     await home.create(recursive: true);
     final file = File('${home.path}/omniflow.sqlite');
@@ -201,6 +210,7 @@ class OmniEngine {
           if (core case final c?) await recordAdbMove(c, id, host, port);
         },
       );
+      final media = TvMediaChannels(secrets);
       final devices = DeviceService(
         registry: registry,
         store: DriftDeviceStore(db),
@@ -216,6 +226,7 @@ class OmniEngine {
           TransportType.websocket: tv,
           TransportType.adb: adb,
           TransportType.virtual: PhoneChannel(phone),
+          ...media.channels,
         },
       );
       final socket = udp;
@@ -259,6 +270,20 @@ class OmniEngine {
         engine._things,
         runScene: (id) => engine!.handle('scene.run', {'id': id}),
       );
+      // TVs, media, casting, Sonos, media servers, WLED, ESPHome, Tuya
+      // keys, light effects, infrared and mirroring.
+      final tvMedia = engine._tvMedia = TvMediaRuntime.open(
+        engine._core,
+        media,
+        home: home,
+        tv: engine._tvCommands,
+        pointer: engine._pointer,
+        secretSet: engine._deviceCommands.secretSet,
+        addDevice: engine._deviceCommands.add,
+        phone: engine._things.phone,
+        act: phone.act,
+      );
+      engine._closers.add(tvMedia.close);
       engine._agentAccess = AgentAccessStore(home);
       final share = engine._share = AutomationShare(
         engine._core,
@@ -281,6 +306,17 @@ class OmniEngine {
       );
       await webhooks.open();
       engine._closers.add(webhooks.close);
+      // The network tools: the scanner, Wake-on-LAN and the speed test.
+      final network = engine._net = NetworkTools(
+        engine._core,
+        home,
+        platform: net,
+        speedServer: speedServer,
+        call: engine.handle,
+      );
+      await network.open();
+      engine._closers.add(network.close);
+      engine._updates = UpdateCheck(fetch: latestRelease);
       engine._stored
         ..mqttBrokers = (() => brokers.ids)
         ..webhooks = (() => webhooks.ids);
@@ -412,6 +448,8 @@ class OmniEngine {
     tvPoll: (id) => _tvCommands.poll(id),
   );
   late final _tvCommands = TvCommands(_core, _stored);
+  late final _pointer = TvPointerCommands(_core, _tvCommands);
+  late final TvMediaRuntime _tvMedia;
   late final _stored = StoredFlows(_core, _things);
   late final _flowCommands = FlowCommands(_core, _stored);
   late final _linkCommands = LinkCommands(_core, _flowCommands);
@@ -483,11 +521,19 @@ class OmniEngine {
   Future<void> startHub({
     int wizListenPort = 38900,
     int boardHelloPort = 38951,
-  }) =>
-      _hub.start(wizListenPort: wizListenPort, boardHelloPort: boardHelloPort);
+  }) async {
+    await _hub.start(
+      wizListenPort: wizListenPort,
+      boardHelloPort: boardHelloPort,
+    );
+    _net.start();
+  }
 
   /// Stops what [startHub] started. Commands keep working.
-  Future<void> stopHub() => _hub.stop();
+  Future<void> stopHub() async {
+    _net.stop();
+    await _hub.stop();
+  }
 
   /// Starts live state from every WiZ device that has a stable id (its MAC).
   Future<int> startWizPush({int listenPort = 38900}) =>
@@ -496,6 +542,8 @@ class OmniEngine {
   late final AgentAccessStore _agentAccess;
   late final MqttBrokers _mqtt;
   late final Webhooks _webhooks;
+  late final NetworkTools _net;
+  late final UpdateCheck _updates;
 
   /// The hub's webhooks, which `omni hub` serves with a [WebhookServer].
   Webhooks get webhooks => _webhooks;
@@ -831,11 +879,14 @@ class OmniEngine {
     ..._smartHome.commands,
     ..._mqtt.commands,
     ..._webhooks.commands,
+    ..._net.commands,
+    ..._updates.commands,
     ..._backupCommands.commands,
     'secret.set': _deviceCommands.secretSet,
     'web.secret.set': _deviceCommands.webSecretSet,
     ..._tvCommands.commands,
-    ...TvPointerCommands(_core, _tvCommands).commands,
+    ..._pointer.commands,
+    ..._tvMedia.commands,
     ...AndroidPairCommands(_core).commands,
     // Last: it keeps a version on every save, so it takes over the save
     // commands above and passes each one on.

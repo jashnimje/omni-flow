@@ -117,8 +117,9 @@ void main() {
       List<String> setupOf(String id) => [
         for (final s in registry[id]!.setup) s.wireName,
       ];
-      expect(setupOf('lg_webos_tv'), ['pair']);
-      expect(setupOf('samsung_tizen_tv'), ['pair']);
+      expect(setupOf('lg_webos_tv'), ['pair', 'configure:mac?']);
+      expect(setupOf('samsung_tizen_tv'), ['pair', 'configure:mac?']);
+      expect(setupOf('android_tv_remote'), ['pair', 'configure:mac?']);
       expect(setupOf('android_tv_adb'), ['pair', 'configure:mac?']);
       expect(setupOf('philips_hue_light'), ['pair', 'configure:lightId']);
       expect(setupOf('home_assistant_entity'), [

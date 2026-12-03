@@ -282,24 +282,26 @@ Each returns a `Reply<T>`: `reply.ok`, `reply.value`, `reply.failure` (an `ApiFa
 
 ## Shell and routes
 
-`lib/ui/shell/`: the four tabs, each with its own back stack. Open any place from anywhere with a `WidgetRef`:
+`lib/ui/shell/`: the five tabs (Home, Automations, Devices, Make, Settings), each with its own back stack. Open any place from anywhere with a `WidgetRef`:
 
 ```dart
 ref.read(shellControllerProvider).open(const DeviceLink('desk_lamp'));
-ref.read(shellControllerProvider).select(ShellTab.automations);
+ref.read(shellControllerProvider).open(const ScreenLink(AppScreen.terminal));
+ref.read(shellControllerProvider).select(ShellTab.make);
 ```
 
-Links (`links.dart`), each with a `location` a notification launches the app with (`FlutterForegroundTask.launchApp(link.location)`):
+Links (`links.dart`), each with a `location` a notification launches the app with (`FlutterForegroundTask.launchApp(link.location)`). Paths are named by purpose and start with their tab:
 
-- `TabLink(ShellTab)`: `/home`, `/automations`, `/devices`, `/settings`
+- `TabLink(ShellTab)`: `/home`, `/automations`, `/devices`, `/make`, `/settings`
+- `ScreenLink(AppScreen)`: every screen with nothing to name in it, such as `/home/week`, `/automations/follow-the-sun`, `/devices/add/sensor`, `/make/terminal`, `/settings/home-runs-on`. Each `AppScreen` keeps its older paths as `aliases` (`/settings/variables` opens Saved values).
+- `ActionLink`s run a step rather than push a page: `AddLink()` `/add`, `WizImportLink()` `/add/wiz`, `PlugInBoardLink()` `/make/plug-in`, `FirmwareLink()` `/make/firmware`, `HousesLink()` `/settings/houses`
 - `SearchLink()`: `/search`
-- `AddLink()`: `/add`, the add flow on the current tab
-- `DeveloperLink()`: `/settings/developer`
-- `AutomationLink(id)`: `/automation/<id>`
-- `RunLink(automationId, runId)`: `/automation/<id>/run/<runId>`, a failed run
-- `ReviewLink(id)`: `/review/<id>`, an approval request
-- `DeviceLink(id)`: `/device/<id>`
+- `SampleLink(id)`: `/make/sample/<id>`; `PinoutLink(board)`: `/make/pinout/<board>`
+- `LogbookLink()` `/home/logbook`, `EnergyLink()` `/home/energy`
+- `DeveloperLink()`, `SecurityLink()`, `MqttLink()`, `WebhooksLink()`, `BackupLink()`, `PlacesLink()`: `/settings/...`
+- `AutomationLink(id)`: `/automation/<id>`; `RunLink(automationId, runId)`: `/automation/<id>/run/<runId>`; `ReviewLink(id)`: `/review/<id>`
+- `DeviceLink(id)`: `/device/<id>`; `HistoryLink(id, key)`: `/device/<id>/history/<key>`
 
 `ShellLink.parse` also takes the same paths under `omniflow://open/`.
 
-To land a screen, edit `lib/ui/shell/tabs.dart` only: set the tab's `root` in `shellTabs` (and its `fab`, with `hiddenWhen` for a root that carries its own add action, and `fullScreenWhen` for a root that hides the tab bar, such as the first run), and return the new page for a link in `shellPageFor`. Pages pushed from a tab with `Navigator.of(context).push` stay inside the tab, under the tab bar. A tab's button shows only at its root. System back pops the tab's stack, then goes to Home, then leaves.
+To land a screen, add its `AppScreen` in `links.dart` and its page in `screenPageFor` in `lib/ui/shell/tabs.dart` (a new tab root goes in `shellTabs`, with its `fab`, `hiddenWhen` and `fullScreenWhen`). Add its title and the words people use for it to `settingsPlaces` so search finds it. Pages pushed from a tab with `Navigator.of(context).push` stay inside the tab, under the tab bar. A tab's button shows only at its root. System back pops the tab's stack, then goes to Home, then leaves.

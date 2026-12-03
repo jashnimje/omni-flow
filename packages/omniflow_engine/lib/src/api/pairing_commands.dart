@@ -1,6 +1,7 @@
 import 'api_error.dart';
 import 'command_args.dart';
 import 'engine_core.dart';
+import 'remote_pairing.dart';
 import '../manifest/driver_manifest.dart';
 import '../storage/database.dart';
 import '../storage/secret_store.dart';
@@ -39,10 +40,12 @@ class PairingCommands {
         };
       case PairingMethod.tv:
         final newKey = await _core.tv.pair(device, manifest);
+        final mac = await _core.learnTvMac?.call(device, manifest);
         return {
           ...base,
           'paired': true,
           'newKey': newKey,
+          'mac': ?mac,
           'message': newKey
               ? '${device.name} is paired and its key is stored'
               : '${device.name} was already paired',
@@ -72,6 +75,8 @@ class PairingCommands {
           'devices': ids,
           'message': 'The bridge username is stored for ${names.join(', ')}',
         };
+      case PairingMethod.code:
+        return {...base, ...await pairWithCode(_core, device, manifest, args)};
       case PairingMethod.secret:
         final key = spec.secret!;
         final stored =

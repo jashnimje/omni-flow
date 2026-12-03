@@ -42,7 +42,9 @@ final _sceneNameProvider = FutureProvider.family<String?, String>((
 /// the phone reads its motion sensor only while this is on or an
 /// automation uses a shake.
 class ShakeSceneRow extends ConsumerWidget {
-  const ShakeSceneRow({super.key});
+  const ShakeSceneRow({super.key, this.divider = true});
+
+  final bool divider;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -59,6 +61,7 @@ class ShakeSceneRow extends ConsumerWidget {
         _ => 'Checking',
       },
       chevron: true,
+      divider: divider,
       onTap: () => _pick(context, ref, id),
     );
   }

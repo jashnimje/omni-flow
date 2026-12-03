@@ -44,7 +44,7 @@ class StartOptions extends ConsumerWidget {
         OmniListRow(
           key: const ValueKey('empty-hub'),
           icon: OmniIcons.hub,
-          title: 'Connect to a hub',
+          title: 'Home runs on a Mac mini',
           subtitle: 'Use the home a computer at home already runs',
           chevron: true,
           onTap: () => _push(context, const HubSetupPage()),

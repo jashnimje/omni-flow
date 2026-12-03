@@ -144,7 +144,7 @@ void main() {
     ) async {
       final engine = FakeEngine()..answers['home.stats'] = statsReply();
       await pumpScreen(tester, engine, const YourHomePage());
-      expect(find.text('Your activity'), findsOneWidget);
+      expect(find.text('Your week'), findsOneWidget);
       expect(find.byKey(const ValueKey('your-home-busiest')), findsOneWidget);
       expect(find.textContaining('ran 14 times'), findsOneWidget);
       // The achievements sit in a closed section with their count.

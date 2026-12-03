@@ -4,8 +4,10 @@ import 'package:args/args.dart';
 import 'package:args/command_runner.dart';
 
 import '../api/flash_commands.dart' show FlashCommands;
+import 'api_verb.dart';
 import 'omni_command_runner.dart';
 import 'one_shot.dart';
+import 'serial_cli.dart';
 
 /// The verbs that give the CLI every home helper the app has: energy,
 /// weather, sun and away lighting, flashing a board, and the automation
@@ -14,7 +16,7 @@ import 'one_shot.dart';
 
 typedef _Build = Map<String, Object?> Function(ArgResults a);
 
-class _Verb extends Command<int> {
+class _Verb extends Command<int> with SendsApiCommand {
   _Verb(
     this.name,
     this.description,
@@ -23,6 +25,7 @@ class _Verb extends Command<int> {
     this.usageLine = '',
     void Function(ArgParser)? options,
     this.route,
+    this.alsoSends = const [],
   }) {
     options?.call(argParser);
   }
@@ -30,10 +33,17 @@ class _Verb extends Command<int> {
   /// Picks another command from the words given, or null for [apiCommand].
   final (String, Map<String, Object?>)? Function(ArgResults a)? route;
 
+  /// Every command [route] can pick.
+  final List<String> alsoSends;
+
+  @override
+  Iterable<String> get apiCommands => [apiCommand, ...alsoSends];
+
   @override
   final String name;
   @override
   final String description;
+  @override
   final String apiCommand;
   final _Build _build;
   final String usageLine;
@@ -116,6 +126,7 @@ Command<int> energyCommand() =>
         options: (p) =>
             p.addFlag('clear', negatable: false, help: 'Take the price away.'),
         route: _priceSet,
+        alsoSends: const ['energy.price.set'],
       ),
       _Verb(
         'cost',
@@ -339,9 +350,53 @@ List<Command<int>> boardFlashVerbs() => [
   ),
 ];
 
-/// `omni serial ports` and `omni serial send`: the serial terminal's ports,
-/// and one line sent with what comes back.
+/// `omni serial ports`, `send` and `monitor`: the serial terminal's ports,
+/// one line sent with what comes back, and the terminal itself. `write`,
+/// `set` and `close` reach a port the running hub holds open, as the app's
+/// terminal does.
 List<Command<int>> serialVerbs() => [
+  SerialMonitor(),
+  _Verb(
+    'write',
+    'Send TEXT to a port held open (omni serial monitor through the hub): '
+        'omni serial write PORT "status". The line ending is added unless '
+        '--ending none.',
+    'serial.write',
+    (a) {
+      if (a.rest.length < 2) throw UsageException('needs PORT and TEXT', '');
+      return {
+        'port': a.rest.first,
+        'text': '${a.rest.sublist(1).join(' ')}${_ending(a.option('ending'))}',
+      };
+    },
+    usageLine: 'PORT TEXT [--ending lf|cr|crlf|none]',
+    options: (p) =>
+        p.addOption('ending', allowed: ['lf', 'cr', 'crlf', 'none']),
+  ),
+  _Verb(
+    'set',
+    'Change the speed or the reset lines of a port held open: omni serial '
+        'set PORT --baud 9600 --dtr off. DTR and RTS restart most boards.',
+    'serial.set',
+    (a) => {
+      'port': _one(a, 'PORT'),
+      'baud': ?_int(a.option('baud'), 'baud'),
+      if (a.option('dtr') case final dtr?) 'dtr': dtr == 'on',
+      if (a.option('rts') case final rts?) 'rts': rts == 'on',
+    },
+    usageLine: 'PORT [--baud N] [--dtr on|off] [--rts on|off]',
+    options: (p) => p
+      ..addOption('baud', help: 'The new speed.')
+      ..addOption('dtr', allowed: ['on', 'off'])
+      ..addOption('rts', allowed: ['on', 'off']),
+  ),
+  _Verb(
+    'close',
+    'Let go of a port held open, so boards and the flasher can use it.',
+    'serial.close',
+    (a) => {'port': _one(a, 'PORT')},
+    usageLine: 'PORT',
+  ),
   _Verb(
     'ports',
     'Every serial port: USB boards and paired Bluetooth serial boards.',
@@ -355,12 +410,7 @@ List<Command<int>> serialVerbs() => [
         'line ending is added unless --ending none.',
     'serial.send',
     (a) {
-      final ending = switch (a.option('ending')) {
-        'none' => '',
-        'cr' => '\r',
-        'crlf' => '\r\n',
-        _ => '\n',
-      };
+      final ending = _ending(a.option('ending'));
       final text = a.rest.length > 1 ? a.rest.sublist(1).join(' ') : '';
       return {
         'port': a.rest.isEmpty
@@ -378,6 +428,14 @@ List<Command<int>> serialVerbs() => [
       ..addOption('ending', allowed: ['lf', 'cr', 'crlf', 'none']),
   ),
 ];
+
+/// What ends a line sent to a serial port: lf unless named.
+String _ending(String? name) => switch (name) {
+  'none' => '',
+  'cr' => '\r',
+  'crlf' => '\r\n',
+  _ => '\n',
+};
 
 /// The verbs `omni automation` adds beyond list and templates: everything
 /// the app's list and editor do to one automation.
@@ -470,7 +528,7 @@ List<Command<int>> automationVerbs() => [
 
 /// `omni automation diagram ID [--run last|RUN] [--json]`: the diagram the
 /// app draws, as an indented tree, with a run's path marked.
-class _Diagram extends Command<int> {
+class _Diagram extends Command<int> with SendsApiCommand {
   _Diagram() {
     argParser
       ..addOption(
@@ -486,6 +544,9 @@ class _Diagram extends Command<int> {
 
   @override
   String get name => 'diagram';
+
+  @override
+  String get apiCommand => 'automation.diagram';
 
   @override
   String get description =>

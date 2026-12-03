@@ -3,12 +3,13 @@ import 'dart:convert';
 import 'package:args/args.dart';
 import 'package:args/command_runner.dart';
 
+import 'api_verb.dart';
 import 'omni_command_runner.dart';
 import 'one_shot.dart';
 
 /// `omni logbook` and `omni history`: the home logbook, and one device
 /// key's long-term history.
-class _Read extends Command<int> {
+class _Read extends Command<int> with SendsApiCommand {
   _Read(
     this.name,
     this.description,
@@ -25,6 +26,9 @@ class _Read extends Command<int> {
   @override
   final String description;
   final String _command;
+
+  @override
+  String get apiCommand => _command;
   final Map<String, Object?> Function(ArgResults a) _build;
   final String _usage;
 

@@ -12,7 +12,7 @@ void openYourHome(BuildContext context) =>
     Navigator.of(context)
         .push(MaterialPageRoute<void>(builder: (_) => const YourHomePage()));
 
-/// Settings, Your activity: the week in numbers and bars, the streak, the
+/// Home, Activity, Your week: the week in numbers and bars, the streak, the
 /// busiest automation, every achievement, and the Celebrations switch. An
 /// achievement earned while it is open is celebrated here, never on Home.
 class YourHomePage extends ConsumerWidget {
@@ -26,13 +26,13 @@ class YourHomePage extends ConsumerWidget {
     final s = stats.value;
     return ListPage(
       key: const ValueKey('your-home'),
-      title: 'Your activity',
+      title: 'Your week',
       state: s != null
           ? const OmniLoad.data()
           : stats.isLoading
           ? const OmniLoad.loading()
           : OmniLoad.error(
-              'Your activity did not load.',
+              'Your week did not load.',
               () => ref.invalidate(homeStatsProvider),
             ),
       children: (context) => [

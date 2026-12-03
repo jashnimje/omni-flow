@@ -6,7 +6,6 @@ import '../../api/smart_home_calls.dart';
 import '../../state/providers.dart';
 import '../automations/sun_lighting_page.dart';
 import '../design/design.dart';
-import '../home/energy_card.dart';
 
 /// `awaylight.get` with today's `awaylight.preview`. Null when the engine
 /// has neither.
@@ -30,16 +29,16 @@ final awayLightProvider = FutureProvider.autoDispose<AwayLightView?>((
   }
 });
 
-/// The Settings rows for the home helpers: lights that follow the sun,
-/// away lighting and the price of energy.
-class SmartHomeSettingsRows extends StatelessWidget {
-  const SmartHomeSettingsRows({super.key});
+/// The home helpers, in Automations' collapsed Home helpers: lights that
+/// follow the sun, and away lighting.
+class HomeHelperRows extends StatelessWidget {
+  const HomeHelperRows({super.key});
 
   @override
   Widget build(BuildContext context) => Column(
     children: [
       OmniListRow(
-        key: const ValueKey('settings-sun-lighting'),
+        key: const ValueKey('helpers-sun-lighting'),
         icon: OmniIcons.sun,
         title: 'Follow the sun',
         subtitle: 'Lights warm and dim at night, cool and bright at midday',
@@ -48,25 +47,16 @@ class SmartHomeSettingsRows extends StatelessWidget {
         onTap: () => openSunLighting(context),
       ),
       OmniListRow(
-        key: const ValueKey('settings-away-lighting'),
+        key: const ValueKey('helpers-away-lighting'),
         icon: OmniIcons.light,
         title: 'Away lighting',
         subtitle: 'Lights that look lived-in while nobody is home',
         subtitleLines: 2,
         chevron: true,
+        divider: false,
         onTap: () => Navigator.of(context).push(
           MaterialPageRoute<void>(builder: (_) => const AwayLightingPage()),
         ),
-      ),
-      OmniListRow(
-        key: const ValueKey('settings-energy'),
-        icon: OmniIcons.plug,
-        title: 'Energy',
-        subtitle: 'What your plugs use, and the price of one kWh',
-        subtitleLines: 2,
-        chevron: true,
-        onTap: () => Navigator.of(context)
-            .push(MaterialPageRoute<void>(builder: (_) => const EnergyPage())),
       ),
     ],
   );

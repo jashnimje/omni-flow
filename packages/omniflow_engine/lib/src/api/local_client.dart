@@ -61,6 +61,7 @@ const _deviceCommands = {
   'sunlight.apply',
   'weather.refresh',
   'scene.capture',
+  'update.check',
 };
 
 /// How long a client waits for [command] before it answers `timeout`. A

@@ -101,7 +101,7 @@ class _SampleFlashSheetState extends ConsumerState<SampleFlashSheet> {
           'It replaces what the board runs now, OmniFlow\'s program too. '
           'Until OmniFlow is put back, the board does not answer OmniFlow. '
           'Keep the cable in until it says done.',
-      action: 'Flash it',
+      action: 'Install on board',
       destructive: true,
     );
     if (!ok || !mounted) return;
@@ -250,14 +250,14 @@ class _SampleFlashSheetState extends ConsumerState<SampleFlashSheet> {
     final busy = _step == _Step.downloading || _step == _Step.writing;
     final done = _step == _Step.done;
     return SheetTemplate(
-      title: done ? 'It is on the board' : 'Flash ${_s.title}',
+      title: done ? 'It is on the board' : 'Install ${_s.title}',
       subtitle: 'To the $_boardName',
       state: OmniLoad.flags(loading: ports == null),
       primaryLabel: done
           ? 'Put OmniFlow back'
           : busy
           ? 'Working…'
-          : 'Flash it',
+          : 'Install on board',
       primaryKey: ValueKey(done ? 'sample-put-back' : 'sample-flash-go'),
       onPrimary: done
           ? () => Navigator.of(context).pop(true)
@@ -272,7 +272,7 @@ class _SampleFlashSheetState extends ConsumerState<SampleFlashSheet> {
       banners: [
         if (!done)
           const OmniBanner.warning(
-            'Flashing a sample replaces OmniFlow\'s program on that board. '
+            'Installing a sample replaces OmniFlow\'s program on that board. '
             'Afterwards, Put OmniFlow back writes it again, and the board '
             'keeps its place in your home.',
             key: ValueKey('sample-replaces'),

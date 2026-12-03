@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:args/command_runner.dart';
 
+import 'api_verb.dart';
 import 'omni_command_runner.dart';
 
 /// `omni rule`: add, list, show and remove rules. Every argument goes to the
@@ -46,19 +47,25 @@ class RuleCommand extends Command<int> {
         'rule.tokens',
         (rest) {
           if (rest.length != 2) throw UsageException('needs FILE PATH', '');
-          final Object? rule;
-          try {
-            rule = jsonDecode(File(rest[0]).readAsStringSync());
-          } on FileSystemException catch (e) {
-            throw UsageException('cannot read ${rest[0]}: ${e.message}', '');
-          } on FormatException catch (e) {
-            throw UsageException('${rest[0]} is not JSON: ${e.message}', '');
-          }
-          return {'rule': rule, 'path': rest[1]};
+          return {'rule': _readJson(rest[0]), 'path': rest[1]};
         },
         usage: 'FILE PATH',
       ),
     );
+    addSubcommand(
+      _RuleApiCommand(
+        'words',
+        'The words of each part of a rule in FILE, as the app\'s editor '
+            'shows them, and what it still needs before it can be saved.',
+        'rule.words',
+        (rest) {
+          if (rest.length != 1) throw UsageException('needs FILE', '');
+          return {'rule': _readJson(rest.single)};
+        },
+        usage: 'FILE',
+      ),
+    );
+    addSubcommand(_RuleTry());
     addSubcommand(
       _RuleApiCommand(
         'parse',
@@ -163,9 +170,104 @@ class RuleCommand extends Command<int> {
   }
 }
 
+/// The JSON in the file at [path].
+Object? _readJson(String path) {
+  try {
+    return jsonDecode(File(path).readAsStringSync());
+  } on FileSystemException catch (e) {
+    throw UsageException('cannot read $path: ${e.message}', '');
+  } on FormatException catch (e) {
+    throw UsageException('$path is not JSON: ${e.message}', '');
+  }
+}
+
+/// `omni rule try FILE|ID [--at TIME] [--trigger NODE] [key=value ...]`: a
+/// dry run, as the editor's Test it does, of the rule in FILE before it is
+/// saved, or of the saved automation ID. Nothing is sent to a device.
+class _RuleTry extends _RuleCommandBase {
+  _RuleTry() {
+    argParser
+      ..addOption('at', help: 'Local time to pretend it is (ISO 8601).')
+      ..addOption(
+        'trigger',
+        help: 'Which trigger to fire, by its node id. Default: the first.',
+      )
+      ..addOption(
+        'msg',
+        help:
+            'The trigger message as a JSON object: --msg \'{"value": true}\'. '
+            'key=value pairs go in msg.payload.',
+      );
+  }
+
+  @override
+  String get name => 'try';
+
+  @override
+  String get description =>
+      'Test a rule without sending anything: the rule in FILE before you '
+      'save it, or a saved one by ID.';
+
+  @override
+  String get invocation =>
+      'omni rule try FILE|ID [--at TIME] [--trigger NODE] [key=value ...]';
+
+  @override
+  String get apiCommand => 'automation.dry_run';
+
+  @override
+  Map<String, Object?> buildArgs() {
+    final a = argResults!;
+    if (a.rest.isEmpty) throw UsageException('needs FILE or ID', usage);
+    final first = a.rest.first;
+    final Object? extra = switch (a.option('msg')) {
+      null => null,
+      final raw => _decodeMsg(raw),
+    };
+    return {
+      ..._target(first),
+      'at': ?a.option('at'),
+      'trigger': ?a.option('trigger'),
+      'msg': {
+        'payload': parseKeyValues(a.rest.skip(1)),
+        ...?(extra as Map?)?.cast<String, Object?>(),
+      },
+    };
+  }
+
+  /// A file holds a rule as the app writes it, or `{form, spec}`. Any other
+  /// word is the id of a saved automation.
+  Map<String, Object?> _target(String word) {
+    if (!File(word).existsSync()) return {'id': word};
+    final json = _readJson(word);
+    if (json is! Map) throw UsageException('$word holds no rule', usage);
+    if (json['form'] is String && json['spec'] is Map) {
+      return {'form': json['form'], 'spec': json['spec']};
+    }
+    return {'form': 'rule', 'spec': json};
+  }
+
+  Object? _decodeMsg(String raw) {
+    final Object? msg;
+    try {
+      msg = jsonDecode(raw);
+    } on FormatException catch (e) {
+      throw UsageException('--msg is not valid JSON: ${e.message}', usage);
+    }
+    if (msg is! Map) throw UsageException('--msg must be an object', usage);
+    return msg;
+  }
+}
+
 /// Sends one core API command and prints the result.
-abstract class _RuleCommandBase extends Command<int> {
+abstract class _RuleCommandBase extends Command<int> implements ApiVerb {
   String get apiCommand;
+
+  @override
+  Iterable<String> get apiCommands => [
+    if (rulesOnly && apiCommand != 'automation.get') 'automation.get',
+    apiCommand,
+  ];
 
   Map<String, Object?> buildArgs();
 

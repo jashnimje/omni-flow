@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:args/args.dart';
 import 'package:args/command_runner.dart';
 
+import 'api_verb.dart';
 import 'house_cli.dart';
 import 'omni_command_runner.dart';
 import 'parity_cli.dart' show automationVerbs;
@@ -10,7 +11,7 @@ import 'parity_cli.dart' show automationVerbs;
 typedef _Build = Map<String, Object?> Function(ArgResults a);
 
 /// One verb that sends one core API command built from its arguments.
-class _Verb extends Command<int> {
+class _Verb extends Command<int> with SendsApiCommand {
   _Verb(
     this.name,
     this.description,
@@ -26,6 +27,7 @@ class _Verb extends Command<int> {
   final String name;
   @override
   final String description;
+  @override
   final String apiCommand;
   final _Build _build;
   final String usageLine;

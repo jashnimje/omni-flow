@@ -26,71 +26,74 @@ Future<void> _open(WidgetTester tester, String key) async {
 }
 
 void main() {
-  group('Settings, design v2', () {
-    testWidgets('three groups in front, the rare rows in a closed More '
-        'settings, and Developer nested in it', (tester) async {
+  group('Settings, three groups', () {
+    testWidgets('Your home, This phone and Running it in front, the '
+        'connections and developer pages each one collapse away', (
+      tester,
+    ) async {
       await pumpScreen(tester, FakeEngine(), const SettingsScreen());
-      for (final header in ['Your home', 'This phone', 'Your data']) {
+      for (final header in ['Your home', 'This phone', 'Running it']) {
         expect(find.text(header), findsOneWidget, reason: header);
       }
       for (final row in [
         'settings-rooms',
         'settings-places',
         'settings-home-location',
-        'settings-appearance',
+        'settings-security',
         'settings-alerts',
+        'settings-appearance',
         'settings-background',
+        'settings-shake-scene',
+        'settings-tags',
+        'settings-home-runs-on',
         'settings-backup',
-        'settings-activity',
         'settings-about',
+        'settings-agents',
       ]) {
         expect(_key(row), findsOneWidget, reason: row);
       }
-      const rare = [
-        'settings-tags',
+      // Moved out of Settings: the helpers and saved values to
+      // Automations, the maker tools and Plug in a board to Make, Your
+      // week and Energy to Home.
+      for (final row in [
         'settings-variables',
         'settings-sun-lighting',
         'settings-away-lighting',
         'settings-energy',
-        'settings-home-runs-on',
-        'settings-shake-scene',
         'settings-usb',
-      ];
-      const developer = ['settings-developer', 'settings-agent-access'];
-      for (final row in [...rare, ...developer]) {
+        'settings-activity',
+        'settings-maker-tools',
+        'settings-more',
+      ]) {
+        expect(_key(row), findsNothing, reason: '$row moved out of Settings');
+      }
+      const connections = ['settings-mqtt', 'settings-webhooks'];
+      for (final row in [...connections, 'settings-developer']) {
         expect(_key(row), findsNothing, reason: '$row is behind a section');
       }
-      expect(find.text('More settings'), findsOneWidget);
-      expect(find.text('For developers'), findsNothing);
-
-      await _open(tester, 'settings-more');
-      for (final row in rare) {
+      await _open(tester, 'settings-connections');
+      for (final row in connections) {
         expect(_key(row), findsOneWidget, reason: row);
       }
-      expect(find.text('For developers'), findsOneWidget);
-      for (final row in developer) {
-        expect(_key(row), findsNothing, reason: '$row is one more tap away');
-      }
-
+      expect(_key('settings-developer'), findsNothing);
+      // For developers is one level deep: open it and Developer is there.
       await _open(tester, 'settings-for-developers');
-      for (final row in developer) {
-        expect(_key(row), findsOneWidget, reason: row);
-      }
+      expect(_key('settings-developer'), findsOneWidget);
     });
 
-    testWidgets('More settings reads as a closed button with its summary', (
+    testWidgets('Connections reads as a closed button with its summary', (
       tester,
     ) async {
       final handle = tester.ensureSemantics();
       await pumpScreen(tester, FakeEngine(), const SettingsScreen());
       expect(
-        tester.getSemantics(find.bySemanticsLabel(RegExp('^More settings, '))),
+        tester.getSemantics(find.bySemanticsLabel(RegExp('^Connections, '))),
         matchesSemantics(
           isButton: true,
           hasExpandedState: true,
           isExpanded: false,
           hasTapAction: true,
-          label: 'More settings, Tags, saved values, energy, away lighting',
+          label: 'Connections, MQTT and webhooks',
         ),
       );
       handle.dispose();
@@ -107,7 +110,7 @@ void main() {
         size: _phone,
       );
       expect(tester.takeException(), isNull);
-      await _open(tester, 'settings-more');
+      await _open(tester, 'settings-connections');
       await _open(tester, 'settings-for-developers');
       expect(tester.takeException(), isNull);
     });

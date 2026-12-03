@@ -5,6 +5,7 @@ import 'package:args/command_runner.dart';
 
 import '../api/houses.dart' show houseListKeys, houseViewCommands;
 import '../api/local_client.dart';
+import 'api_verb.dart';
 import 'omni_command_runner.dart';
 
 /// Where `omni house use` keeps the CLI's own house, in the CLI's home.
@@ -119,10 +120,11 @@ class HouseViewConnection implements EngineConnection {
   Future<void> close() => _inner.close();
 }
 
-class _HouseVerb extends Command<int> {
+class _HouseVerb extends Command<int> implements ApiVerb {
   _HouseVerb(
     this.name,
     this.description,
+    this.apiCommands,
     this._build, {
     this.usageLine = '',
     bool clearFlag = false,
@@ -140,6 +142,8 @@ class _HouseVerb extends Command<int> {
   final String name;
   @override
   final String description;
+  @override
+  final List<String> apiCommands;
   final String usageLine;
   final Future<int> Function(OmniCommandRunner omni, List<String> rest) _build;
 
@@ -182,27 +186,33 @@ Command<int> houseCommand() => _HouseGroup('house', 'Houses: one per home.', [
   _HouseVerb(
     'list',
     'List the houses, with how many things and automations each has.',
+    const ['house.list'],
     (omni, _) => _send(omni, 'house.list', const {}),
   ),
   _HouseVerb(
     'add',
     'Add a house: omni house add Bangalore',
+    const ['house.add'],
     (omni, rest) => _send(omni, 'house.add', {'name': rest.join(' ').trim()}),
     usageLine: 'NAME',
   ),
-  _HouseVerb('rename', 'Rename a house: omni house rename home Mumbai', (
-    omni,
-    rest,
-  ) {
-    if (rest.length < 2) throw UsageException('needs ID and NAME', '');
-    return _send(omni, 'house.rename', {
-      'id': rest.first,
-      'name': rest.skip(1).join(' '),
-    });
-  }, usageLine: 'ID NAME'),
+  _HouseVerb(
+    'rename',
+    'Rename a house: omni house rename home Mumbai',
+    const ['house.rename'],
+    (omni, rest) {
+      if (rest.length < 2) throw UsageException('needs ID and NAME', '');
+      return _send(omni, 'house.rename', {
+        'id': rest.first,
+        'name': rest.skip(1).join(' '),
+      });
+    },
+    usageLine: 'ID NAME',
+  ),
   _HouseVerb(
     'remove',
     'Remove an empty house.',
+    const ['house.remove'],
     (omni, rest) => _send(omni, 'house.remove', {'id': _one(rest, 'ID')}),
     usageLine: 'ID',
   ),
@@ -210,6 +220,7 @@ Command<int> houseCommand() => _HouseGroup('house', 'Houses: one per home.', [
     'use',
     'Work in one house from this CLI: lists show it and new things go in '
         'it. With no ID, says which; with --clear, goes back to none.',
+    const ['house.list'],
     (omni, rest) async {
       if (rest.isEmpty || (rest.length > 1 && rest.first == '--clear')) {
         if (rest.isNotEmpty) throw UsageException('--clear takes no ID', '');

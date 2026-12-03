@@ -12,14 +12,17 @@ import 'tool_providers.dart';
 /// The sample programs: search them, read what each needs and how to wire
 /// it, see its code, and put it on a board.
 class SamplesPage extends ConsumerStatefulWidget {
-  const SamplesPage({super.key});
+  const SamplesPage({super.key, this.initialQuery = ''});
+
+  /// What the search starts with, such as "motion" from a part's page.
+  final String initialQuery;
 
   @override
   ConsumerState<SamplesPage> createState() => _SamplesPageState();
 }
 
 class _SamplesPageState extends ConsumerState<SamplesPage> {
-  final _query = TextEditingController();
+  late final _query = TextEditingController(text: widget.initialQuery);
   String? _category;
 
   @override
@@ -109,7 +112,7 @@ IconData _iconOf(String category) => switch (category) {
 };
 
 /// One sample: what it does, its parts and libraries, the wiring for the
-/// chosen board, its code, and Flash it.
+/// chosen board, its code, and Install on board.
 class SamplePage extends ConsumerStatefulWidget {
   const SamplePage({super.key, required this.sample});
 
@@ -148,7 +151,7 @@ class _SamplePageState extends ConsumerState<SamplePage> {
         ),
         primary: OmniButton(
           key: const ValueKey('sample-flash'),
-          label: 'Flash it',
+          label: 'Install on board',
           icon: OmniIcons.upload,
           onPressed: canFlash
               ? () => showSampleFlashSheet(context, sample: _s, board: _board)

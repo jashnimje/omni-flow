@@ -11,6 +11,8 @@ import '../../rules/things.dart';
 import '../design/design.dart';
 import '../devices/device_text.dart' show appName;
 import '../devices/light_panels.dart' show choiceTakes, sceneChoicesOf;
+import '../lights/fade_step_form.dart' show isFadeStep;
+import '../lights/light_parts.dart' show LightIcons;
 import 'phone_words.dart';
 import 'rules_core_words.dart';
 
@@ -819,6 +821,7 @@ class RuleWords {
     DateStep() ||
     ForEachStep() => joinParts(stepParts(s)),
     PublishStep() => 'Send a message on ${s.topic}',
+    UnknownStep(:final json) when isFadeStep(json) => 'Fade a light',
     UnknownStep() => 'A step made outside this app',
   };
 
@@ -965,6 +968,7 @@ class RuleWords {
     DateStep() => AutomationIcons.date,
     ForEachStep() => AutomationIcons.forEach,
     PublishStep() => AutomationIcons.send,
+    UnknownStep(:final json) when isFadeStep(json) => LightIcons.fade,
     UnknownStep() => OmniIcons.info,
   };
 

@@ -21,6 +21,7 @@ import '../transports/packet_tap.dart';
 import '../version.dart';
 import '../api/ssh_hub_client.dart';
 import 'add_cli.dart';
+import 'api_verb.dart';
 import 'backup_cli.dart';
 import 'hub_cli.dart';
 import 'one_shot.dart';
@@ -33,6 +34,7 @@ import 'parity_cli.dart';
 import 'rule_cli.dart';
 import 'security_cli.dart';
 import 'message_cli.dart';
+import 'net_cli.dart';
 import 'share_cli.dart';
 import 'tv_cli.dart';
 import 'wiz_cli.dart';
@@ -148,6 +150,7 @@ class OmniCommandRunner extends CommandRunner<int> {
         ),
       ]),
     );
+    addCommand(_Call());
     addCommand(
       _Group(
         'driver',
@@ -285,6 +288,14 @@ class OmniCommandRunner extends CommandRunner<int> {
         _LinkAdd(),
         _ApiCommand('list', 'List links.', 'link.list', (_, _) async => {}),
         _ApiCommand(
+          'options',
+          'What a thing\'s value can drive: the link modes it takes and each '
+              'target that fits: omni link options desk.power',
+          'link.options',
+          (rest, _) async => {'from': _one(rest, 'THING.KEY')},
+          usage: 'THING.KEY',
+        ),
+        _ApiCommand(
           'remove',
           'Remove a link.',
           'link.remove',
@@ -294,6 +305,36 @@ class OmniCommandRunner extends CommandRunner<int> {
       ]),
     );
     addCommand(_Watch());
+    addCommand(
+      _ApiCommand(
+        'interpret',
+        'What typed words would do, read as the app\'s search reads them, '
+            'without doing it: omni interpret turn on the desk lamp',
+        'command.interpret',
+        (rest, _) async => rest.isEmpty
+            ? throw UsageException('needs TEXT', '')
+            : {'text': rest.join(' ')},
+        usage: 'TEXT',
+      ),
+    );
+    addCommand(
+      _Group('update', 'Whether a newer OmniFlow is out.', [
+        _ApiCommand(
+          'check',
+          'Whether a newer release of the app or the board firmware is out '
+              'than this omni, and its download: omni update check firmware. '
+              'Installing stays with each: the app updates itself on '
+              'Android, and omni board flash writes the firmware.',
+          'update.check',
+          (rest, _) async => switch (rest) {
+            [] => const {},
+            ['app' || 'firmware'] => {'target': rest.single},
+            _ => throw UsageException('needs app or firmware', ''),
+          },
+          usage: '[app|firmware]',
+        ),
+      ]),
+    );
     addCommand(
       HubCommand(_Hub(), addOptions: (c) => _Hub.addOptions(c.argParser)),
     );
@@ -320,6 +361,7 @@ class OmniCommandRunner extends CommandRunner<int> {
     addCommand(securityCommand());
     addCommand(mqttCommand());
     addCommand(webhookCommand());
+    addCommand(netCommand());
     String id(List<String> rest) => _one(rest, 'ID');
     addCommand(
       _Group('flow', 'Validate, save, run and inspect flows.', [
@@ -867,6 +909,11 @@ class OmniCommandRunner extends CommandRunner<int> {
     return await runCommand(results) ?? 0;
   }
 
+  /// Every verb, as its words after `omni` ("device invoke"), with the
+  /// core API commands it sends. A command the app sends and no verb here
+  /// sends still goes through `omni call`.
+  Map<String, Set<String>> get verbCommands => verbCommandsOf(commands);
+
   static String _one(List<String> rest, String name) {
     if (rest.length != 1) throw UsageException('needs $name', '');
     return rest.single;
@@ -970,22 +1017,30 @@ typedef _ArgsBuilder = Future<Map<String, Object?>> Function(
   OmniCommandRunner runner,
 );
 
-class _ApiCommand extends Command<int> {
+class _ApiCommand extends Command<int> with SendsApiCommand {
   _ApiCommand(
     this.name,
     this.description,
     this.apiCommand,
     this.build, {
     this._usage = '',
+    this.alsoSends = const [],
   });
 
   @override
   final String name;
   @override
   final String description;
+  @override
   final String apiCommand;
   final _ArgsBuilder build;
   final String _usage;
+
+  /// What the verb sends besides [apiCommand], such as a read first.
+  final List<String> alsoSends;
+
+  @override
+  Iterable<String> get apiCommands => [apiCommand, ...alsoSends];
 
   @override
   String get invocation =>
@@ -1249,6 +1304,7 @@ class _DevicePair extends _ApiCommand {
         'device.pair',
         (_, _) async => {},
         usage: 'ID',
+        alsoSends: const ['device.get'],
       ) {
     argParser.addOption(
       'app-name',
@@ -1338,7 +1394,7 @@ class _DeviceHostKey extends _ApiCommand {
 
 /// Prints engine events as JSON lines until stopped: live WiZ state, devices
 /// changing, and with --packets every packet sent or received.
-class _Watch extends Command<int> {
+class _Watch extends Command<int> implements ApiVerb {
   _Watch() {
     argParser
       ..addOption(
@@ -1355,6 +1411,10 @@ class _Watch extends Command<int> {
 
   @override
   String get name => 'watch';
+
+  /// It only listens to the engine's events.
+  @override
+  Iterable<String> get apiCommands => const [];
 
   @override
   String get description =>
@@ -1509,6 +1569,7 @@ class _FlowApprove extends _ApiCommand {
         'flow.approve',
         (_, _) async => {},
         usage: 'ID',
+        alsoSends: const ['flow.get'],
       ) {
     argParser.addOption(
       'revision',
@@ -1553,6 +1614,11 @@ Duration? _seconds(ArgResults a, String usage) {
   return Duration(milliseconds: (seconds * 1000).round());
 }
 
+/// Waits as `omni watch` does, for the verbs that stream until stopped:
+/// [duration], or until Ctrl-C or a SIGTERM, or [orWhen].
+Future<void> waitUntilStopped({Duration? duration, Future<void>? orWhen}) =>
+    _untilStopped(duration, orWhen: orWhen);
+
 /// Waits [duration], or until Ctrl-C or a SIGTERM (launchd, kill), so the
 /// caller's finally still closes the engine and its pending writes land.
 /// [orWhen] ends the wait early.
@@ -1580,10 +1646,13 @@ Future<void> _untilStopped(Duration? duration, {Future<void>? orWhen}) async {
 /// pushes, timers, zone ticks and device polls. Prints events as JSON lines,
 /// and serves its control socket so other `omni` commands and `omni mcp`
 /// work while it runs.
-class _Hub extends Command<int> {
+class _Hub extends Command<int> implements ApiVerb {
   _Hub() {
     addOptions(argParser);
   }
+
+  @override
+  Iterable<String> get apiCommands => const ['hub.start'];
 
   /// The hub's options, on `omni hub run` and on `omni hub` itself, which
   /// runs it.
@@ -1680,9 +1749,13 @@ class _Hub extends Command<int> {
 /// Serves the MCP tools over stdin and stdout, for Claude Code or Claude
 /// Desktop to start as a subprocess. Nothing else may write to stdout.
 /// While `omni hub` runs, the tools drive the hub through its socket.
-class _Mcp extends Command<int> {
+class _Mcp extends Command<int> implements ApiVerb {
   @override
   String get name => 'mcp';
+
+  /// Every MCP tool goes through `agent.call`, under the agent's access.
+  @override
+  Iterable<String> get apiCommands => const ['agent.call'];
 
   @override
   String get description => 'Serve the OmniFlow MCP tools over stdio.';
@@ -1709,17 +1782,91 @@ class _Mcp extends Command<int> {
   }
 }
 
-/// Inline JSON, or the path of a JSON file.
-Future<Object?> _jsonArg(String value) async {
-  final text =
-      value.trimLeft().startsWith('{') || value.trimLeft().startsWith('[')
-      ? value
-      : await File(value).readAsString();
+/// `omni call COMMAND [JSON|FILE|-]`: any core API command, sent as the
+/// user by the same path the app's commands take. It is not the agent
+/// path (`omni agent call` is), and the engine refuses here what it
+/// refuses the app. A secret never goes inline, where other processes can
+/// read the command line: it comes from a file or stdin.
+class _Call extends Command<int> implements ApiVerb {
+  @override
+  String get name => 'call';
+
+  @override
+  String get description =>
+      'Send any core API command as you, the way the app does: omni call '
+      'device.list. Arguments are inline JSON, a JSON FILE, or - for stdin, '
+      'and a secret only ever comes from a file or stdin.';
+
+  @override
+  String get invocation => 'omni call COMMAND [JSON|FILE|-]';
+
+  /// It can send any command, so it maps to none: a command with no verb of
+  /// its own does not count as covered by this one.
+  @override
+  Iterable<String> get apiCommands => const [];
+
+  @override
+  Future<int> run() async {
+    final omni = runner! as OmniCommandRunner;
+    final rest = argResults!.rest;
+    if (rest.isEmpty || rest.length > 2) {
+      throw UsageException('needs COMMAND and optional JSON args', usage);
+    }
+    final command = rest.first;
+    final Object? args;
+    if (rest.length == 1) {
+      args = const <String, Object?>{};
+    } else if (rest[1] == '-') {
+      args = _decodeJson(await utf8.decodeStream(omni.input));
+    } else {
+      args = await _jsonArg(rest[1]);
+      if (_isInline(rest[1]) && _carriesSecret(command, args)) {
+        throw UsageException(
+          '$command carries a secret, so give its JSON from a file or '
+          'stdin (-), never inline',
+          usage,
+        );
+      }
+    }
+    if (args is! Map) throw UsageException('the args must be an object', usage);
+    final engine = await omni.connect();
+    try {
+      final result = await engine.handle(command, args.cast<String, Object?>());
+      omni.out.writeln(const JsonEncoder.withIndent('  ').convert(result));
+      return result['ok'] == true ? 0 : 1;
+    } finally {
+      await closeOneShot(engine);
+    }
+  }
+}
+
+/// The commands whose arguments are a secret, and the argument names that
+/// hold one elsewhere.
+const _secretCommands = {'secret.set', 'web.secret.set'};
+const _secretArgs = {'password', 'accessSecret', 'localKey'};
+
+/// Whether [args] for [command] hold a secret that must not be typed on
+/// the command line.
+bool _carriesSecret(String command, Object? args) =>
+    _secretCommands.contains(command) ||
+    (args is Map && args.keys.any(_secretArgs.contains));
+
+bool _isInline(String value) =>
+    value.trimLeft().startsWith('{') || value.trimLeft().startsWith('[');
+
+Object? _decodeJson(String text) {
   try {
     return jsonDecode(text);
   } on FormatException catch (e) {
     throw UsageException('not valid JSON: ${e.message}', '');
   }
+}
+
+/// Inline JSON, or the path of a JSON file.
+Future<Object?> _jsonArg(String value) async {
+  return _decodeJson(
+    _isInline(value) ? value : await File(value).readAsString(),
+  );
 }
 
 /// `omni board setup /dev/cu.usbmodem1101 --ssid Home --name desk_board`.
@@ -1853,6 +2000,7 @@ class _BoardPin extends _ApiCommand {
         'board.pins',
         (_, _) async => {},
         usage: 'ID NAME [PIN MODE]',
+        alsoSends: const ['device.get'],
       ) {
     argParser
       ..addFlag('remove', negatable: false, help: 'Forget this pin.')

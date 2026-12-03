@@ -13,6 +13,7 @@ import 'aligned_times.dart' show alignedProblem, alignedWords;
 import 'hold_triggers.dart' show holdLimitMs, holdsNow, holdWords;
 import 'people_triggers.dart';
 import 'message_parts.dart';
+import 'fade_step.dart';
 
 export 'rule_shorthand.dart' show RuleContext;
 
@@ -225,6 +226,8 @@ abstract final class RuleKeys {
     'forEach',
     // {publish: {topic, payload?, retain?, qos?, broker?}}.
     'publish',
+    // {fade: {lights, brightness?, kelvin?, color?, minutes}}.
+    'fade',
   ];
 
   /// The most passes a repeat step makes, and how many it makes when it
@@ -983,6 +986,9 @@ class _Normalizer {
       case 'publish':
         _only(map, path, {'publish'}, 'a publish step');
         return _publish(map['publish'], '$path.publish', issues);
+      case 'fade':
+        _only(map, path, {'fade'}, 'a fade step');
+        return normalizeFadeStep(map['fade'], '$path.fade', issues);
       case 'set':
         _only(map, path, {'set'}, 'a set step');
         final s = map['set'];
@@ -2002,6 +2008,44 @@ class _Compiler {
       });
       return [(id, 'out')];
     }
+    if (s.containsKey('fade')) {
+      final f = Map<String, Object?>.from(s['fade'] as Map);
+      final lights = fadeLights(f);
+      String label(List<String> ids) {
+        final one = {
+          'fade': {...f, 'lights': ids},
+        };
+        return _words?.step(one) ?? fadeStepWords(one, nameOf: (t) => t)!;
+      }
+
+      Map<String, String> origin(int i) => {
+        'deviceId': '$path.fade.lights[$i]',
+        for (final k in ['brightness', 'kelvin', 'color', 'minutes'])
+          k: '$path.fade.$k',
+      };
+      if (lights.length == 1) {
+        node('light_fade', label(lights), fadeNodeConfig(f, lights.single), {
+          ...origin(0),
+        });
+        return [(id, 'out')];
+      }
+      // Each light fades on its own branch, so they all fade at once.
+      node('parallel', label(lights), {}, {});
+      for (var i = 0; i < lights.length; i++) {
+        final at = '$path.fade.lights[$i]';
+        final one = add(
+          idOf(at),
+          'light_fade',
+          label([lights[i]]),
+          fadeNodeConfig(f, lights[i]),
+          {'': at, ...origin(i)},
+          col: col + 1,
+          row: i == 0 ? row : _rows++,
+        );
+        connect([(id, 'branch')], one);
+      }
+      return [(id, 'done')];
+    }
     if (s.containsKey('http')) {
       final h = Map<String, Object?>.from(s['http'] as Map);
       node(
@@ -2237,6 +2281,7 @@ const _failingSteps = {
   'speak',
   'http_request',
   'mqtt_publish',
+  'light_fade',
   'ask',
   'get_value',
   'format_text',

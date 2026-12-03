@@ -27,6 +27,9 @@ const _levels = {
   ),
 };
 
+/// The name of access level [access], or null when it is not read yet.
+String? agentAccessTitle(String? access) => _levels[access]?.title;
+
 /// The row in Settings, Agents, and its choice sheet.
 class AgentAccessRow extends ConsumerWidget {
   const AgentAccessRow({super.key});

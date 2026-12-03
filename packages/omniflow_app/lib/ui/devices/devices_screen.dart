@@ -10,6 +10,7 @@ import '../home/home_data.dart';
 import '../help/screen_help.dart';
 import '../home/house_switcher.dart';
 import '../shell/shell.dart';
+import '../tags/tags_page.dart' show TagsPage;
 import 'device_text.dart';
 import 'open_device.dart';
 
@@ -58,8 +59,12 @@ const typeGroups = [
   'Boards',
   'Computers',
   'Phones',
+  nfcTagsGroup,
   'Other',
 ];
+
+/// The By type group of NFC tags, which opens the tags page.
+const nfcTagsGroup = 'NFC tags';
 
 /// The type group a device is listed under in By type, in plain words.
 String typeGroup(DeviceView d, Map<String, Json> drivers) {
@@ -72,7 +77,9 @@ String typeGroup(DeviceView d, Map<String, Json> drivers) {
       return 'Sensors';
     case DeviceKind.phone:
       return 'Phones';
-    case DeviceKind.tag || DeviceKind.person || DeviceKind.place:
+    case DeviceKind.tag:
+      return nfcTagsGroup;
+    case DeviceKind.person || DeviceKind.place:
       return 'Other';
     case DeviceKind.simple:
       return switch (drivers[d.driver]?['category']) {
@@ -477,7 +484,16 @@ class _DeviceList extends ConsumerWidget {
                     compact: true,
                   ),
           for (final g in groups) ...[
-            OmniSectionHeader(g.title, trailingText: '${g.devices.length}'),
+            if (g.title == nfcTagsGroup && view == DevicesView.byType)
+              OmniSectionHeader(
+                g.title,
+                actionLabel: 'All tags',
+                onAction: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(builder: (_) => const TagsPage()),
+                ),
+              )
+            else
+              OmniSectionHeader(g.title, trailingText: '${g.devices.length}'),
             for (final d in g.devices) _row(context, ref, d),
           ],
           if (offline.length == 1) ...[

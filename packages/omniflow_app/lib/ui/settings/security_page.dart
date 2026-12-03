@@ -58,7 +58,7 @@ class SecuritySettingsRow extends ConsumerWidget {
     return OmniListRow(
       key: const ValueKey('settings-security'),
       icon: OmniIcons.permissions,
-      title: 'Security',
+      title: 'Security setup',
       subtitle: status == null
           ? 'Arm the home when you leave'
           : status.sensors.isEmpty

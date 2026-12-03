@@ -210,6 +210,14 @@ class TvSocket {
     _ws.add(text);
   }
 
+  /// Sends one plain text frame: the webOS pointer socket takes lines,
+  /// not JSON.
+  void sendText(String text) {
+    if (isClosed) throw const SocketException('connection closed');
+    _record(PacketDirection.outgoing, null, text);
+    _ws.add(text);
+  }
+
   /// Waits for the first message [accept] takes, failing when the socket
   /// closes first or [timeout] passes.
   Future<Map<String, Object?>> next(

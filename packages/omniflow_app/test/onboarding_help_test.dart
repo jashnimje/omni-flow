@@ -578,7 +578,9 @@ void main() {
   });
 
   group('empty home', () {
-    testWidgets('offers Restore a backup and Connect to a hub', (tester) async {
+    testWidgets('offers Restore a backup and Home runs on a Mac mini', (
+      tester,
+    ) async {
       final engine = FakeEngine()
         ..devices = [_phone()]
         ..answers['device.discover'] = {'ok': true, 'found': <Object?>[]};

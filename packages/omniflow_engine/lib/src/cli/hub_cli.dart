@@ -10,6 +10,7 @@ import '../api/hub_phone_session.dart';
 import '../api/local_client.dart';
 import '../storage/keychain_secret_store.dart';
 import '../storage/secret_store.dart';
+import 'api_verb.dart';
 import 'hub_templates.g.dart';
 import 'omni_command_runner.dart';
 import 'one_shot.dart';
@@ -125,6 +126,17 @@ class HubCommand extends Command<int> {
       _HubUpdate(),
       _HubStatus(),
       _HubApi('clients', 'Who is connected to the hub now.', 'hub.clients'),
+      _HubApi(
+        'pause',
+        'Stop the running hub\'s triggers, polls and listeners. Commands '
+            'still work, and omni hub resume starts them again.',
+        'hub.stop',
+      ),
+      _HubApi(
+        'resume',
+        'Start the triggers, polls and listeners of a paused hub again.',
+        'hub.start',
+      ),
       _HubDiscover(),
     ]) {
       addSubcommand(c);
@@ -140,7 +152,12 @@ class HubCommand extends Command<int> {
       'hub up: omni hub on its own runs it.';
 }
 
-abstract class _HubSub extends Command<int> {
+abstract class _HubSub extends Command<int> implements ApiVerb {
+  /// Most hub verbs work on this Mac (launchd, SSH keys, files) and send
+  /// no command.
+  @override
+  Iterable<String> get apiCommands => const [];
+
   OmniCommandRunner get omni => runner! as OmniCommandRunner;
   HubEnvironment get env => omni.hubEnvironment;
 
@@ -519,6 +536,9 @@ class _HubBackup extends _HubSub {
   String get name => 'backup';
 
   @override
+  Iterable<String> get apiCommands => const ['config.export'];
+
+  @override
   String get description =>
       'Write omniflow-<date>.json and keep the newest ones (the daily job).';
 
@@ -830,6 +850,13 @@ class _HubAllow extends _HubSub {
 
   @override
   String get name => 'allow';
+
+  @override
+  Iterable<String> get apiCommands => const [
+    'device.get',
+    'device.add',
+    'thing.configure',
+  ];
 
   @override
   String get description =>
@@ -1193,6 +1220,13 @@ class _HubStatus extends _HubSub {
   String get name => 'status';
 
   @override
+  Iterable<String> get apiCommands => const [
+    'engine.status',
+    'hub.clients',
+    'flow.log',
+  ];
+
+  @override
   String get description =>
       'Uptime, version, connected phones, the last run and load issues.';
 
@@ -1235,6 +1269,9 @@ class _HubApi extends _HubSub {
   final String description;
   final String command;
 
+  @override
+  Iterable<String> get apiCommands => [command];
+
   Map<String, Object?> args() => const {};
 
   @override
@@ -1262,6 +1299,9 @@ class _HubDiscover extends _HubSub {
 
   @override
   String get name => 'discover';
+
+  @override
+  Iterable<String> get apiCommands => const ['hub.discover'];
 
   @override
   String get description =>

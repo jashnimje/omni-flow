@@ -1,0 +1,69 @@
+{
+  "schemaVersion": 1,
+  "id": "android_tv_remote",
+  "name": "Android TV or Google TV (remote, paired with the code on screen)",
+  "category": "media",
+  "icon": "tv",
+  "transport": { "type": "atvremote", "port": 6466 },
+  "discovery": [{ "method": "mdns", "service": "_androidtvremote2._tcp", "idInstance": true }],
+  "settings": [
+    { "key": "certSha256", "label": "The TV's identity (saved when you type the pairing code)", "secret": true, "help": "A fingerprint of the TV's key, saved when you pair, so another device cannot pretend to be the TV. You never type it: pair the TV and type the code it shows." },
+    { "key": "mac", "label": "MAC address, for Wake-on-LAN (optional)", "help": "The TV's hardware address, used to wake it from standby over Wi-Fi. Leave it empty if you do not need that.\nOn the TV open Settings, then About or Network, and look for MAC address or Wi-Fi MAC, six pairs like 3c:2e:ff:11:22:33." }
+  ],
+  "setup": ["pair", "configure:mac?"],
+  "statePoll": { "intervalSeconds": 30, "command": { "op": "state" } },
+  "reliability": { "timeoutMs": 5000, "retries": 0 },
+  "capabilities": [
+    { "id": "power_state", "type": "sensor", "label": "Power (on or off)", "stateJsonPath": "$.power", "values": ["on", "off"] },
+    { "id": "current_app", "type": "sensor", "label": "App on screen", "stateJsonPath": "$.app" },
+    { "id": "volume_level", "type": "sensor", "label": "Volume", "stateJsonPath": "$.volume", "unit": "%" },
+    { "id": "power", "type": "action", "label": "Power key", "command": { "op": "key", "key": "power" } },
+    { "id": "sleep", "type": "action", "label": "Sleep", "command": { "op": "key", "key": "sleep" } },
+    { "id": "wake", "type": "action", "label": "Wake", "command": { "op": "key", "key": "wakeup" } },
+    { "id": "remote", "type": "dpad_remote", "label": "Remote", "command": { "op": "key", "key": "{{value}}" } },
+    {
+      "id": "press_key",
+      "type": "action",
+      "label": "Press a remote key",
+      "highRisk": true,
+      "params": {
+        "key": { "type": "string", "pattern": "[a-z0-9_]{1,20}" },
+        "longPress": { "type": "boolean", "optional": true }
+      },
+      "command": { "op": "key", "key": "{{key}}", "longPress": "{{longPress|false}}" }
+    },
+    { "id": "volume_up", "type": "action", "label": "Volume up", "command": { "op": "key", "key": "volume_up" } },
+    { "id": "volume_down", "type": "action", "label": "Volume down", "command": { "op": "key", "key": "volume_down" } },
+    { "id": "mute", "type": "action", "label": "Mute", "command": { "op": "key", "key": "mute" } },
+    { "id": "play_pause", "type": "action", "label": "Play or pause", "command": { "op": "key", "key": "play_pause" } },
+    { "id": "next", "type": "action", "label": "Next", "command": { "op": "key", "key": "next" } },
+    { "id": "previous", "type": "action", "label": "Previous", "command": { "op": "key", "key": "previous" } },
+    {
+      "id": "type_text",
+      "type": "action",
+      "label": "Type text",
+      "highRisk": true,
+      "params": { "text": { "type": "string", "pattern": "[^\\x00-\\x08\\x0b-\\x1f\\x7f]{1,1000}" } },
+      "command": { "op": "text", "text": "{{text}}" }
+    },
+    {
+      "id": "launch_app",
+      "type": "action",
+      "label": "Launch app",
+      "params": {
+        "package": { "type": "string", "pattern": "[a-zA-Z][a-zA-Z0-9_]*(\\.[a-zA-Z][a-zA-Z0-9_]*)+" }
+      },
+      "command": { "op": "launch", "package": "{{package}}" }
+    },
+    {
+      "id": "open_link",
+      "type": "action",
+      "label": "Open a link",
+      "params": {
+        "link": { "type": "string", "pattern": "https?://[A-Za-z0-9\\-._~:/?#\\[\\]@!$&()*+,;=%]{1,2000}" }
+      },
+      "command": { "op": "link", "link": "{{link}}" }
+    },
+    { "id": "wake_on_lan", "type": "action", "label": "Wake-on-LAN", "command": { "op": "wake_on_lan" } }
+  ]
+}

@@ -1,3 +1,4 @@
+import '../dag/fade_step.dart' show fadeStepWords;
 import '../dag/node_types.dart';
 import '../dag/rules.dart'
     show
@@ -311,7 +312,8 @@ class SentenceContext {
   }
 
   String step(Map<String, Object?> s) {
-    if (houseStepWords(s) case final words?) return words;
+    if (houseStepWords(s, nameOf: name) case final words?) return words;
+    if (fadeStepWords(s, nameOf: name) case final words?) return words;
     if (s['do'] is String) {
       return action(s['do'] as String, s['params'] as Map?);
     }

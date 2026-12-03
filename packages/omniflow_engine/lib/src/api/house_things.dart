@@ -1,4 +1,6 @@
 import '../manifest/driver_manifest.dart';
+import '../net/net_commands.dart'
+    show networkManifest, networkStepWords, networkThing, networkTriggerWords;
 
 /// The thing the house mode lives on. Rules read it like any thing:
 /// `{"on": "house_mode.changed", "event": true, "match": {"mode": "night"}}`
@@ -146,6 +148,8 @@ final builtInThings = <String, DriverManifest>{
   houseModeThing: _modeManifest,
   timersThing: _timersManifest,
   securityThing: _securityManifest,
+  // The network tools: wake a computer, a speed test, a new device joins.
+  networkThing: networkManifest,
 };
 
 /// [name] as an id: lower case, with every run of other characters one
@@ -177,6 +181,7 @@ String _ms(Object? ms) {
 /// What an `on` trigger or a waitFor on a built-in thing waits for, after
 /// "when", or null for any other trigger.
 String? houseTriggerWords(Map<Object?, Object?> t) {
+  if (networkTriggerWords(t) case final words?) return words;
   final match = t['match'];
   switch (t['on']) {
     case '$houseModeThing.changed':
@@ -232,7 +237,12 @@ String? houseConditionWords(Map<Object?, Object?> c) {
 }
 
 /// A step on a built-in thing in words, or null for any other step.
-String? houseStepWords(Map<Object?, Object?> s) {
+/// [nameOf] names a thing a step names in its params (the computer to wake).
+String? houseStepWords(
+  Map<Object?, Object?> s, {
+  String Function(String thing)? nameOf,
+}) {
+  if (networkStepWords(s, name: nameOf) case final words?) return words;
   final params = s['params'] is Map ? s['params'] as Map : const {};
   final name = params['name'];
   switch (s['do']) {

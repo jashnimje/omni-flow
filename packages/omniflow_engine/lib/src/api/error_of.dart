@@ -4,11 +4,13 @@ import '../dag/error_text.dart';
 import '../dag/expression.dart';
 import '../devices/adb/adb_channel.dart';
 import '../devices/board.dart' show BoardAsleepException;
+import '../devices/atv/atv_link.dart' show AtvPairingException;
 import '../devices/channels.dart';
 import '../devices/device_service.dart';
 import '../devices/http_channel.dart';
 import '../devices/tv/tv_socket.dart';
 import '../manifest/validation.dart';
+import '../media/media_backend.dart';
 import '../storage/secret_store.dart';
 import '../template/template_renderer.dart';
 import '../transports/host_exec.dart';
@@ -32,6 +34,9 @@ ApiError apiErrorOf(Object e) => switch (e) {
   ),
   AdbPairingException() => ApiError('pairing_failed', e.message),
   TvPairingException() => ApiError('pairing_failed', e.message),
+  AtvPairingException() => ApiError('pairing_failed', e.message),
+  MediaUnsupportedException() => ApiError('invalid', e.message),
+  MediaFailedException() => ApiError('unavailable', e.message),
   LinkButtonNotPressedException() => ApiError('pairing_failed', e.message),
   SecretRejectedException() => ApiError('secret_rejected', e.message),
   HostKeyMismatchException() => hostKeyError(e),

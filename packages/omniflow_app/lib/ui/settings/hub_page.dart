@@ -84,7 +84,7 @@ class HubPage extends ConsumerWidget {
 class HubSetupPage extends StatelessWidget {
   const HubSetupPage({super.key});
 
-  static const title = 'Connect to a hub';
+  static const title = 'Home runs on a Mac mini';
 
   @override
   Widget build(BuildContext context) => const _HubSetup();
@@ -166,7 +166,7 @@ class _PhoneHub extends ConsumerWidget {
         OmniListRow(
           key: const ValueKey('hub-connect'),
           icon: OmniIcons.computer,
-          title: 'Connect to a hub',
+          title: 'Home runs on a Mac mini',
           subtitle:
               'A Mac mini runs the home for every phone, with this one as '
               'its screen and sensors',

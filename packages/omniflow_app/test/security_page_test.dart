@@ -220,7 +220,7 @@ void main() {
     expect(save['trusted'], isTrue);
   });
 
-  testWidgets('Settings has a Security row that says the state', (
+  testWidgets('Settings has a Security setup row that says the state', (
     tester,
   ) async {
     engine.answers['security.get'] = _status(
@@ -232,7 +232,7 @@ void main() {
     await pumpScreen(tester, engine, const SettingsScreen());
     expect(find.byKey(const ValueKey('settings-security')), findsOneWidget);
     expect(find.text('Armed, away'), findsOneWidget);
-    expect(settingsPlaces.map((p) => p.title), contains('Security'));
+    expect(settingsPlaces.map((p) => p.title), contains('Security setup'));
   });
 
   testWidgets('holds at 200% text', (tester) async {

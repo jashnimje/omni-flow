@@ -13,6 +13,7 @@ import 'package:omniflow_app/ui/home/run_section.dart' show RunTile;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'fake_engine.dart';
+import 'section_helpers.dart';
 import 'home_devices_test.dart' show household, tapKey;
 
 /// Houses in the app (docs/design/houses-design.md): the house in view, passed on
@@ -504,7 +505,7 @@ void main() {
       expect(engine.callsOf('home.stats'), isEmpty);
     });
 
-    testWidgets('Your activity is in Settings, celebrations off', (
+    testWidgets('Your week is in Home, Activity, celebrations off', (
       tester,
     ) async {
       final engine = twoHouses();
@@ -515,10 +516,10 @@ void main() {
         'achievements': const <Object?>[],
       };
       await pumpHouses(tester, engine);
-      await openTab(tester, 'Settings');
-      await tapKey(tester, 'settings-activity');
+      await openSectionKey(tester, 'home-activity');
+      await tapKey(tester, 'home-activity-week');
       expect(find.byType(YourHomePage), findsOneWidget);
-      expect(find.text('Your activity'), findsWidgets);
+      expect(find.text('Your week'), findsWidgets);
       final toggle = find.descendant(
         of: find.byKey(const ValueKey('celebrations-switch')),
         matching: find.byType(Switch),

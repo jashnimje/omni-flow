@@ -6,8 +6,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../state/appearance.dart';
-import '../add/add_page.dart';
-import '../add/wiz_import_page.dart';
 import '../theme.dart';
 import 'hub_banner.dart';
 import 'links.dart';
@@ -28,6 +26,9 @@ class ShellController extends ChangeNotifier {
   var _tab = ShellTab.home;
   ShellLink? _pending;
   var _attached = false;
+
+  /// The shell's own ref, for the steps an [ActionLink] runs.
+  WidgetRef? _ref;
 
   ShellTab get tab => _tab;
 
@@ -53,7 +54,7 @@ class ShellController extends ChangeNotifier {
       _pending = link;
       return;
     }
-    final tab = link is AddLink || link is WizImportLink ? _tab : link.tab;
+    final tab = link is ActionLink && link.onShownTab ? _tab : link.tab;
     if (tab != _tab) {
       _tab = tab;
       notifyListeners();
@@ -64,12 +65,11 @@ class ShellController extends ChangeNotifier {
     }
     final nav = navigators[tab]!.currentState;
     if (nav == null || !nav.mounted) return;
-    if (link is AddLink) {
-      await openAddThing(nav.context);
-      return;
-    }
-    if (link is WizImportLink) {
-      await openWizImport(nav.context);
+    if (link is ActionLink) {
+      final ref = _ref;
+      if (ref != null && nav.context.mounted) {
+        await shellActionFor(link, nav.context, ref);
+      }
       return;
     }
     nav.popUntil((r) => r.isFirst);
@@ -98,7 +98,8 @@ class ShellController extends ChangeNotifier {
     return false;
   }
 
-  void _attach() {
+  void _attach(WidgetRef ref) {
+    _ref = ref;
     _attached = true;
     if (_pending case final link?) {
       _pending = null;
@@ -106,7 +107,10 @@ class ShellController extends ChangeNotifier {
     }
   }
 
-  void _detach() => _attached = false;
+  void _detach() {
+    _attached = false;
+    _ref = null;
+  }
 
   void _setDepth(ShellTab tab, int depth) {
     if (_depth[tab] == depth) return;
@@ -121,8 +125,8 @@ final shellControllerProvider = Provider<ShellController>((ref) {
   return controller;
 });
 
-/// The four tabs (Home, Automations, Devices, Settings), each with its own
-/// back stack, and the Add or New button of the tab's root. The tabs sit
+/// The five tabs (Home, Automations, Devices, Make, Settings), each with
+/// its own back stack, and the New button of the Automations root. The tabs sit
 /// in a bottom bar on a phone and in a rail on wider screens, and a tab
 /// slides in on a shared axis. [banner] shows above every tab (the hub
 /// did not start). The shell applies the Appearance setting, so changing
@@ -149,7 +153,7 @@ class _OmniShellState extends ConsumerState<OmniShell> {
   @override
   void initState() {
     super.initState();
-    _shell._attach();
+    _shell._attach(ref);
     // Pages draw under the status and navigation bars; each pads itself
     // by the real insets.
     unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge));
@@ -296,13 +300,14 @@ class _OmniShellState extends ConsumerState<OmniShell> {
   }
 
   /// The bottom bar. It grows with the text size, and its labels stop
-  /// growing at one and a half times so four still fit across a phone.
+  /// growing at [_maxLabelScale] so five still fit across a phone.
   Widget _bar(BuildContext context, ShellTab tab) {
+    final maxScale = _labelScaleThatFits(context);
     final scaler = MediaQuery.textScalerOf(context)
-        .clamp(maxScaleFactor: _maxLabelScale);
+        .clamp(maxScaleFactor: maxScale);
     final label = scaler.scale(OmniText.navLabel.fontSize!) * 1.4;
     return MediaQuery.withClampedTextScaling(
-      maxScaleFactor: _maxLabelScale,
+      maxScaleFactor: maxScale,
       child: NavigationBar(
         key: const ValueKey('shell-tabs'),
         height: math.max(_barHeight, OmniSpace.target + label),
@@ -323,7 +328,34 @@ class _OmniShellState extends ConsumerState<OmniShell> {
     );
   }
 
-  static const _maxLabelScale = 1.5;
+  static const _maxLabelScale = 1.3;
+
+  /// The largest label scale, up to [_maxLabelScale], at which the longest
+  /// tab label still fits its fifth of the bar on one line, so a label
+  /// never breaks inside a word ("Automation-s").
+  static double _labelScaleThatFits(BuildContext context) {
+    final perTab =
+        MediaQuery.sizeOf(context).width / ShellTab.values.length -
+        _labelPadding;
+    var widest = 0.0;
+    for (final spec in shellTabs.values) {
+      final painter = TextPainter(
+        text: TextSpan(
+          text: spec.label,
+          style: OmniText.navLabel.copyWith(fontWeight: FontWeight.w700),
+        ),
+        textDirection: TextDirection.ltr,
+        maxLines: 1,
+      )..layout();
+      widest = math.max(widest, painter.width);
+      painter.dispose();
+    }
+    if (widest <= 0) return _maxLabelScale;
+    return (perTab / widest).clamp(1.0, _maxLabelScale);
+  }
+
+  /// The room a destination keeps either side of its label.
+  static const _labelPadding = 8.0;
 
   /// The Material 3 navigation bar height.
   static const _barHeight = 80.0;

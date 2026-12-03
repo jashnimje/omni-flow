@@ -23,6 +23,25 @@ enum TransportType {
   /// JSON over a WebSocket (LG webOS, Samsung Tizen TVs).
   websocket('websocket'),
 
+  /// The Android TV Remote protocol v2: protobuf over TLS, paired once with
+  /// the code the TV shows (port 6467), then the remote service (6466).
+  /// Needs no developer mode on the TV.
+  atvremote('atvremote'),
+
+  /// Google Cast v2: protobuf over TLS on 8009 (Chromecast, Google TV,
+  /// Cast speakers).
+  cast('cast'),
+
+  /// A UPnP or DLNA media renderer, reached through the control addresses
+  /// its device description lists.
+  dlna('dlna'),
+
+  /// The ESPHome native API on TCP 6053, plain or Noise encrypted.
+  esphome('esphome'),
+
+  /// Infrared, sent by the phone's own IR blaster or an OmniFlow board.
+  ir('ir'),
+
   /// No network at all: the engine itself keeps the thing's state, from
   /// inputs such as the phone's sensors (the phone, people, places, tags).
   virtual('virtual');
@@ -68,7 +87,9 @@ const discoveryMethods = {
 
 /// RFC 6763 service names: an underscore, 1 to 15 letters, digits or
 /// hyphens, then `._tcp` or `._udp`.
-final mdnsServicePattern = RegExp(r'^_[A-Za-z0-9-]{1,15}\._(tcp|udp)$');
+/// RFC 6763 allows 15 characters, but Android TV announces its remote as
+/// the 16 character `_androidtvremote2._tcp`, so one more is taken.
+final mdnsServicePattern = RegExp(r'^_[A-Za-z0-9-]{1,16}\._(tcp|udp)$');
 
 /// SSDP search targets are URNs or short `vendor:service` names, never
 /// header text, so a manifest cannot add lines to the M-SEARCH.
@@ -88,7 +109,12 @@ enum PairingMethod {
 
   /// Nothing to pair over the network: the user stores a secret, for
   /// example a Home Assistant access token.
-  secret('secret');
+  secret('secret'),
+
+  /// The device shows a code on its screen and the user types it into
+  /// OmniFlow (the Android TV Remote protocol). `device.pair {id}` starts
+  /// it, and `device.pair {id, code}` finishes it.
+  code('code');
 
   const PairingMethod(this.wireName);
 
@@ -257,6 +283,7 @@ class DriverManifest {
       switch (transport.type) {
         TransportType.adb => const PairingSpec(PairingMethod.adb),
         TransportType.websocket => const PairingSpec(PairingMethod.tv),
+        TransportType.atvremote => const PairingSpec(PairingMethod.code),
         _ => null,
       };
 
@@ -506,7 +533,8 @@ class DriverManifest {
       canPair:
           pairing != null ||
           transport?.type == TransportType.adb ||
-          transport?.type == TransportType.websocket,
+          transport?.type == TransportType.websocket ||
+          transport?.type == TransportType.atvremote,
     );
 
     final statePush = issues.optionalMap(map, 'statePush', root);
@@ -645,6 +673,7 @@ class DriverManifest {
       PairingMethod.adb => TransportType.adb,
       PairingMethod.tv => TransportType.websocket,
       PairingMethod.hueBridge => TransportType.http,
+      PairingMethod.code => TransportType.atvremote,
       PairingMethod.secret => null,
     };
     if (needs != null && transport != null && transport != needs) {

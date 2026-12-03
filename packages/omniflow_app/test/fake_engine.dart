@@ -196,18 +196,23 @@ Future<void> openSearch(WidgetTester tester) async {
   await tester.pumpAndSettle();
 }
 
-/// Opens Settings' collapsed More settings, and For developers inside it
-/// when [developers].
+/// Opens Settings' collapsed Connections, and For developers too when
+/// [developers].
 Future<void> openMoreSettings(
   WidgetTester tester, {
   bool developers = false,
 }) async {
   for (final key in [
-    'settings-more',
+    'settings-connections',
     if (developers) 'settings-for-developers',
   ]) {
     final section = find.byKey(ValueKey(key));
-    await tester.ensureVisible(section);
+    // The list builds lazily, so the section may not be built yet.
+    await tester.scrollUntilVisible(
+      section,
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
     await tester.pumpAndSettle();
     final header = find
         .descendant(of: section, matching: find.byType(InkWell))
@@ -217,7 +222,7 @@ Future<void> openMoreSettings(
   }
 }
 
-/// Opens Settings, More settings, For developers, Developer.
+/// Opens Settings, For developers, Developer.
 Future<void> openDeveloper(WidgetTester tester) async {
   await openTab(tester, 'Settings');
   await openMoreSettings(tester, developers: true);

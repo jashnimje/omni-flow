@@ -190,7 +190,7 @@ void main() {
         r'$.pairing.method: tv pairing needs the websocket transport',
       ]);
       expect(issuesFor(validManifest()..['pairing'] = {'method': 'magic'}), [
-        r'$.pairing.method: must be one of adb, tv, hue_bridge, secret',
+        r'$.pairing.method: must be one of adb, tv, hue_bridge, secret, code',
       ]);
     });
 

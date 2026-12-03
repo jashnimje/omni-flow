@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:args/args.dart';
 import 'package:args/command_runner.dart';
 
+import 'api_verb.dart';
 import 'omni_command_runner.dart';
 import 'one_shot.dart';
 
@@ -16,7 +17,7 @@ typedef _Build = Future<Map<String, Object?>> Function(
   OmniCommandRunner omni,
 );
 
-class _Verb extends Command<int> {
+class _Verb extends Command<int> with SendsApiCommand {
   _Verb(
     this.name,
     this.description,
@@ -32,6 +33,7 @@ class _Verb extends Command<int> {
   final String name;
   @override
   final String description;
+  @override
   final String apiCommand;
   final _Build _build;
   final String usageLine;

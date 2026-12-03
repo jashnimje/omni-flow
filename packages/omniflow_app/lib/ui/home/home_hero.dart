@@ -7,7 +7,7 @@ import 'house_switcher.dart';
 /// The top of Home: the
 /// greeting, the house in view and one line with presence and the house
 /// mode, in one gradient card with the accent glowing in its corner. The
-/// numbers, the streak and achievements are in Settings, Your activity.
+/// numbers, the streak and achievements are in Home, Activity, Your week.
 class HomeHero extends ConsumerWidget {
   const HomeHero({super.key, required this.title, this.subtitle});
 

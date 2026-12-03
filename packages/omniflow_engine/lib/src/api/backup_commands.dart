@@ -37,7 +37,12 @@ final _variableName = RegExp(r'^[A-Za-z_][A-Za-z0-9_]*$');
 /// what a WiZ bulb said it is, what a device refused commands without, and
 /// the peripherals a board described. A backup carries them like any plain
 /// setting.
-const _recordedSettings = {wizBulbSetting, setupNeedsSetting, 'periph'};
+const _recordedSettings = {
+  wizBulbSetting,
+  setupNeedsSetting,
+  'periph',
+  boardTypeSetting,
+};
 
 /// `config.export` and `config.import`: the whole home as one JSON object,
 /// and back.
@@ -656,6 +661,7 @@ class BackupCommands {
         parseBoardPins(
           settings['pins'],
           reserved: {for (final c in manifest.capabilities) c.id},
+          gpio: boardGpioOf(board: settings[boardTypeSetting]),
         );
       } on ValidationException catch (e) {
         _nest(issues, '$at.pins', e.issues);

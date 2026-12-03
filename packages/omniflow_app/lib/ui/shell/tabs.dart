@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../add/add_page.dart';
+import '../add/wiz_import_page.dart' show openWizImport;
 import '../automations/automations.dart';
 import '../automations/share_automation.dart' show ImportPage;
 import '../design/design.dart';
@@ -12,7 +13,26 @@ import '../home/home_screen.dart';
 import '../home/energy_card.dart' show EnergyPage;
 import '../home/logbook_page.dart' show LogbookPage;
 import '../home/search_page.dart';
+import '../automations/removed_page.dart' show RemovedPage;
+import '../automations/suggestions_page.dart' show SuggestionsPage;
+import '../automations/sun_lighting_page.dart' show SunLightingPage;
+import '../add/add_sensor_page.dart';
+import '../boards/firmware_sheet.dart' show showFirmwareSheet;
+import '../fun/your_home_page.dart' show YourHomePage;
+import '../home/house_switcher.dart' show showHouses;
+import '../make/make_screen.dart';
+import '../settings/agents_page.dart' show AgentsPage;
+import '../settings/alerts_page.dart' show AlertsPage;
+import '../settings/appearance_page.dart' show AppearancePage;
+import '../settings/away_lighting_page.dart' show AwayLightingPage;
 import '../settings/backup_page.dart' show BackupPage;
+import '../settings/home_location_page.dart' show HomeLocationPage;
+import '../settings/hub_page.dart' show HubPage;
+import '../settings/phone_access.dart' show PhoneAccessPage;
+import '../settings/rooms_page.dart' show RoomsPage;
+import '../settings/variables_page.dart' show VariablesPage;
+import '../settings/whats_new.dart' show AboutPage;
+import '../tags/tags_page.dart' show TagsPage;
 import '../settings/developer_page.dart';
 import '../settings/security_page.dart' show SecurityPage;
 import '../settings/mqtt_page.dart' show MqttBrokersPage;
@@ -91,6 +111,12 @@ final Map<ShellTab, ShellTabSpec> shellTabs = {
     icon: OmniIcons.devices,
     root: (_) => const DevicesScreen(),
   ),
+  ShellTab.make: ShellTabSpec(
+    label: 'Make',
+    icon: OmniIcons.handyman,
+    // Plug in a board is the + in Make's top bar, as Add is on Home.
+    root: (_) => const MakeScreen(),
+  ),
   ShellTab.settings: ShellTabSpec(
     label: 'Settings',
     icon: OmniIcons.settings,
@@ -99,11 +125,11 @@ final Map<ShellTab, ShellTabSpec> shellTabs = {
 };
 
 /// The page [link] opens on top of its tab's root, or null when the root
-/// is the place (a [TabLink], or a page that does not exist yet).
-/// [AddLink] and [WizImportLink] are not pages: the shell runs
-/// [openAddThing] or the WiZ import over the tab shown.
+/// is the place (a [TabLink]) or the link runs a step instead
+/// ([ActionLink], through [shellActionFor]).
 Widget? shellPageFor(ShellLink link) => switch (link) {
-  TabLink() || AddLink() || WizImportLink() => null,
+  TabLink() || ActionLink() => null,
+  ScreenLink(:final screen) => screenPageFor(screen),
   SearchLink() => const SearchScreen(),
   DeveloperLink() => const DeveloperScreen(),
   ImportLink() => const ImportPage(),
@@ -125,4 +151,42 @@ Widget? shellPageFor(ShellLink link) => switch (link) {
     deviceId: id,
     stateKey: key,
   ),
+  SampleLink(:final id) => SampleRoute(id: id),
+  PinoutLink(:final board) => pinoutRoute(board),
+};
+
+/// The page of each [AppScreen].
+Widget screenPageFor(AppScreen screen) => switch (screen) {
+  AppScreen.week => const YourHomePage(),
+  AppScreen.scenes => const ScenesPage(),
+  AppScreen.ideas => const SuggestionsPage(),
+  AppScreen.removed => const RemovedPage(),
+  AppScreen.waiting => const WaitingPage(),
+  AppScreen.followSun => const SunLightingPage(),
+  AppScreen.awayLighting => const AwayLightingPage(),
+  AppScreen.savedValues => const VariablesPage(),
+  AppScreen.addSensor => const AddSensorPage(),
+  AppScreen.tags => const TagsPage(),
+  AppScreen.rooms => const RoomsPage(),
+  AppScreen.homeLocation => const HomeLocationPage(),
+  AppScreen.alerts => const AlertsPage(),
+  AppScreen.appearance => const AppearancePage(),
+  AppScreen.phoneSetup => const PhoneAccessPage(),
+  AppScreen.hub => const HubPage(),
+  AppScreen.about => const AboutPage(),
+  AppScreen.agents => const AgentsPage(),
+  _ => makePageFor(screen)!,
+};
+
+/// What an [ActionLink] runs, with a context inside its tab's navigator.
+Future<void> shellActionFor(
+  ActionLink link,
+  BuildContext context,
+  WidgetRef ref,
+) => switch (link) {
+  AddLink() => openAddThing(context),
+  WizImportLink() => openWizImport(context),
+  PlugInBoardLink() => plugInBoard(context, ref),
+  FirmwareLink() => showFirmwareSheet(context),
+  HousesLink() => showHouses(context),
 };

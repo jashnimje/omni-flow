@@ -14,7 +14,12 @@ import 'part_automations.dart';
 import 'pin_parts.dart';
 import 'wiring_picture.dart';
 
-/// 5.2 Add a pin, as four steps: what is being connected (a motion
+import 'package:material_symbols_icons/symbols.dart';
+
+import '../tools/samples_page.dart' show SamplesPage;
+import '../tools/tools_page.dart' show PinoutPage, PinoutsPage;
+
+/// 5.2 Add a sensor or button, as four steps: what is being connected (a motion
 /// sensor, a button, a door sensor, a relay and more, or Other for the
 /// generic form), how to wire it with a free, safe pin already picked, a
 /// live test with the pin set on the board, and the ready-made automations
@@ -270,7 +275,7 @@ class _AddPinPageState extends ConsumerState<AddPinPage> {
 
   Widget _picker(BuildContext context) => StepFlow(
     key: const ValueKey('part-picker'),
-    title: 'Add a pin',
+    title: 'Add a sensor or button',
     count: _steps,
     current: 1,
     close: false,
@@ -303,7 +308,7 @@ class _AddPinPageState extends ConsumerState<AddPinPage> {
         device != null && _pinName.isNotEmpty && pin != null && !_saving;
     return StepFlow(
       key: const ValueKey('part-wire'),
-      title: 'Add a pin',
+      title: 'Add a sensor or button',
       count: _steps,
       current: 2,
       close: false,
@@ -415,6 +420,7 @@ class _AddPinPageState extends ConsumerState<AddPinPage> {
               'No free pin can do this. Pick one below, or remove a pin you no '
               'longer use.',
             ),
+          _GpioNote(map: map),
           if (pin != null)
             OmniListRow(
               key: const ValueKey('part-pin'),
@@ -478,7 +484,7 @@ class _AddPinPageState extends ConsumerState<AddPinPage> {
     final offline = _saved?.provisionError != null;
     return StepFlow(
       key: const ValueKey('part-test'),
-      title: 'Add a pin',
+      title: 'Add a sensor or button',
       count: _steps,
       current: 3,
       close: false,
@@ -564,7 +570,7 @@ class _AddPinPageState extends ConsumerState<AddPinPage> {
         .firstOrNull;
     return StepFlow(
       key: const ValueKey('part-done-step'),
-      title: 'Add a pin',
+      title: 'Add a sensor or button',
       count: _steps,
       current: 4,
       close: false,
@@ -577,6 +583,19 @@ class _AddPinPageState extends ConsumerState<AddPinPage> {
       primaryKey: const ValueKey('part-done'),
       onPrimary: () => Navigator.of(context).pop(_saved),
       children: (context) => [
+        if (sampleQueryFor(part) case final query?)
+          OmniListRow(
+            key: const ValueKey('part-samples'),
+            icon: Symbols.code_rounded,
+            title: 'Sample programs for a ${part.label.toLowerCase()}',
+            subtitle: 'To try it on its own, with its wiring',
+            chevron: true,
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => SamplesPage(initialQuery: query),
+              ),
+            ),
+          ),
         if (pin != null)
           for (final offer in offers)
             OmniListRow(
@@ -733,7 +752,7 @@ class _OtherPinFormState extends ConsumerState<OtherPinForm> {
     final boot = pin != null && (info?.bootPins.contains(pin) ?? false);
     final ready = device != null && name.isNotEmpty && pin != null && !_saving;
     return FormPage(
-      title: 'Add a pin',
+      title: 'Add a sensor or button',
       commitLabel: _saving ? 'Saving' : 'Save pin',
       commitKey: const ValueKey('pin-save'),
       onCommit: ready ? () => _save(device) : null,
@@ -961,4 +980,54 @@ class PinGrid extends StatelessWidget {
       ),
     );
   }
+}
+
+/// The word that finds [part]'s sample programs, or null for a part with
+/// none.
+String? sampleQueryFor(PinPart part) => switch (part) {
+  PinPart.motion => 'motion',
+  PinPart.button => 'button',
+  PinPart.contact => 'door',
+  PinPart.relay => 'relay',
+  PinPart.buzzer => 'buzzer',
+  PinPart.led => 'led',
+  PinPart.servo => 'servo',
+  PinPart.light => 'light',
+  PinPart.other => null,
+};
+
+/// What a GPIO is, said once where a pin is picked, with the board's
+/// pinout.
+class _GpioNote extends StatelessWidget {
+  const _GpioNote({required this.map});
+
+  final BoardMap? map;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    key: const ValueKey('part-gpio-note'),
+    padding: const EdgeInsets.only(bottom: OmniSpace.xs),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        Expanded(
+          child: Text(
+            'The signal pin is a GPIO: a pin the board\'s program reads or '
+            'switches. Each has a number printed next to it.',
+            style: OmniText.captionOf(context),
+          ),
+        ),
+        TextButton(
+          key: const ValueKey('part-pinout'),
+          onPressed: () => Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) =>
+                  map == null ? const PinoutsPage() : PinoutPage(map: map!),
+            ),
+          ),
+          child: const Text('Pinout'),
+        ),
+      ],
+    ),
+  );
 }

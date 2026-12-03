@@ -59,6 +59,7 @@ class MainActivity : FlutterActivity() {
         val messenger = flutterEngine.dartExecutor.binaryMessenger
         updates = AppUpdateBridge(this, messenger)
         uf2 = Uf2DriveBridge(this, messenger)
+        WifiScanBridge(this, messenger)
         backupFolder = BackupFolderBridge(this).also { it.attach(messenger, this) }
         takeTag(intent)?.let { tag ->
             launchReading = true

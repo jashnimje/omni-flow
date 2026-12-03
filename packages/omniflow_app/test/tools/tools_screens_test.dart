@@ -18,10 +18,11 @@ import 'package:omniflow_app/ui/tools/samples_page.dart';
 import 'package:omniflow_app/ui/tools/serial_ports_page.dart';
 import 'package:omniflow_app/ui/tools/terminal_screen.dart';
 import 'package:omniflow_app/ui/tools/tool_providers.dart';
-import 'package:omniflow_app/ui/tools/tools_page.dart';
+import 'package:omniflow_app/ui/make/make_screen.dart';
 
 import '../fake_engine.dart';
 import '../screen_harness.dart';
+import '../section_helpers.dart';
 
 class _Source extends TerminalSource {
   final incomingOut = StreamController<List<int>>.broadcast();
@@ -163,15 +164,15 @@ void main() {
     sampleTempDirProvider.overrideWithValue(() async => Directory.systemTemp),
   ];
 
-  testWidgets('the tools page reaches every tool, and pinouts draw', (
-    tester,
-  ) async {
+  testWidgets('Make reaches every tool, and pinouts draw', (tester) async {
     await pumpScreen(
       tester,
       engine,
-      const MakerToolsPage(),
+      const MakeScreen(),
       overrides: overrides(),
     );
+    // Calculators and pinouts are one tap away, under Look things up.
+    await openSectionKey(tester, 'make-look-up');
     for (final k in [
       'tools-terminal',
       'tools-ble',
@@ -192,13 +193,11 @@ void main() {
     expect(find.textContaining('keep free'), findsWidgets);
   });
 
-  testWidgets('the tools page says an iPhone has no serial terminal', (
-    tester,
-  ) async {
+  testWidgets('Make says an iPhone has no serial terminal', (tester) async {
     await pumpScreen(
       tester,
       engine,
-      const MakerToolsPage(),
+      const MakeScreen(),
       overrides: overrides(route: FlashRoute.none),
     );
     expect(find.textContaining('Not on an iPhone'), findsOneWidget);
@@ -541,7 +540,7 @@ void main() {
     });
 
     testWidgets(
-      'Flash it on a phone writes the ready-built image and offers OmniFlow back',
+      'Install on board on a phone writes the ready-built image and offers OmniFlow back',
       (tester) async {
         engine.answers['board.ports'] = {
           'ok': true,

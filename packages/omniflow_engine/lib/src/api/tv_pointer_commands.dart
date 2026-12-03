@@ -23,6 +23,16 @@ const tvHelperService = '$tvHelperPackage/.PointerService';
 /// only from the ADB shell, so only `localabstract:` over ADB reaches it.
 const tvPointerSocket = 'omniflow_pointer';
 
+/// The helper's keyboard, an input method that types what OmniFlow sends,
+/// in any language, into the field in focus.
+const tvHelperKeyboard = '$tvHelperPackage/.TextInputService';
+
+/// The abstract socket the helper's keyboard listens on while it is the
+/// TV's keyboard. Like the pointer's, only the ADB shell reaches it.
+const tvKeyboardSocket = 'omniflow_text';
+
+final _imeComponent = RegExp(r'^[A-Za-z0-9_.]+/[A-Za-z0-9_.$]+$');
+
 const _openTimeout = Duration(seconds: 3);
 const _writeTimeout = Duration(seconds: 3);
 const _startWait = Duration(seconds: 4);
@@ -46,6 +56,7 @@ class TvPointerCommands {
   final _queues = <String, Future<void>>{};
 
   Map<String, CommandHandler> get commands => withAndroidNames({
+    'tv.helper.text': helperText,
     'tv.helper.status': status,
     'tv.helper.install': install,
     'tv.pointer': pointer,
@@ -159,6 +170,87 @@ class TvPointerCommands {
       );
     }
     return {'id': id, 'bytes': installed['bytes'], ...now};
+  }
+
+  // Keyboard -------------------------------------------------------------
+
+  /// `{id, text}`: types [text], any language, with the helper's keyboard.
+  /// It is made the TV's keyboard for the moment it types, then the one
+  /// the TV had is put back.
+  Future<Map<String, Object?>> helperText(Map<String, Object?> args) async {
+    final tv = await _device(args);
+    final text = args['text'];
+    if (text is! String || text.isEmpty || text.length > 1000) {
+      throw ApiError('invalid', 'text is 1 to 1000 characters');
+    }
+    await typeWithHelper(tv.device.id, text, offerKey: tv.offerKey);
+    return {'id': tv.device.id, 'typed': text.runes.length};
+  }
+
+  /// The ADB route for text that is not plain English letters: `input
+  /// text` cannot type it, and the helper's keyboard can.
+  Future<void> typeWithHelper(
+    String id,
+    String text, {
+    bool offerKey = true,
+  }) async {
+    final tv = await _device({'id': id, 'allowPairing': offerKey});
+    final keyboards = await _run(tv, 'ime list -a -s');
+    if (!keyboards.contains(tvHelperKeyboard)) {
+      throw ApiError(
+        'not_ready',
+        'the OmniFlow helper on $id has no keyboard yet. Install it again '
+            'from the Mouse tab, or with tv.helper.install',
+      );
+    }
+    final before = (await _run(
+      tv,
+      'settings get secure default_input_method',
+    )).trim();
+    final keyboard = shellQuote(tvHelperKeyboard);
+    await _run(tv, 'ime enable $keyboard; ime set $keyboard');
+    try {
+      final deadline = DateTime.now().add(_startWait);
+      while (true) {
+        final open = await _run(
+          tv,
+          'grep -c ${shellQuote('@$tvKeyboardSocket')} /proc/net/unix',
+        );
+        if ((int.tryParse(open.trim()) ?? 0) > 0) break;
+        if (DateTime.now().isAfter(deadline)) {
+          throw ApiError(
+            'device_error',
+            'the helper keyboard on $id did not start listening',
+          );
+        }
+        await Future<void>.delayed(_startPoll);
+      }
+      final connection = _core.adb.connectionOf(id);
+      if (connection is! AdbConnection) {
+        throw ApiError('device_error', '$id has no ADB connection');
+      }
+      final stream = await connection.openStream(
+        'localabstract:$tvKeyboardSocket',
+        timeout: _openTimeout,
+      );
+      try {
+        // JSON keeps any character intact, and the keyboard reads one
+        // object a line.
+        await stream.write(
+          utf8.encode('${jsonEncode({'text': text})}\n'),
+          timeout: _writeTimeout,
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 300));
+      } finally {
+        stream.close();
+      }
+    } on AdbStreamRefusedException {
+      throw ApiError('not_ready', 'the helper keyboard on $id is not running');
+    } finally {
+      if (_imeComponent.hasMatch(before) && before != tvHelperKeyboard) {
+        await _run(tv, 'ime set ${shellQuote(before)}');
+      }
+    }
   }
 
   // Pointer --------------------------------------------------------------

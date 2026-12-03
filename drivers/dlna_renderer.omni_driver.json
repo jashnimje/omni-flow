@@ -1,0 +1,47 @@
+{
+  "schemaVersion": 1,
+  "id": "dlna_renderer",
+  "name": "DLNA or UPnP media renderer (TV, speaker or receiver)",
+  "category": "media",
+  "icon": "tv",
+  "transport": { "type": "dlna" },
+  "discovery": [{ "method": "ssdp", "st": "urn:schemas-upnp-org:device:MediaRenderer:1", "idHeader": "usn" }],
+  "settings": [
+    {
+      "key": "description",
+      "label": "Device description address (found on the network when empty)",
+      "help": "Where the renderer describes itself, such as /description.xml. OmniFlow finds it on the network by itself, so leave it empty unless the renderer does not answer searches."
+    }
+  ],
+  "statePoll": { "intervalSeconds": 15, "command": { "op": "state" } },
+  "reliability": { "timeoutMs": 4000, "retries": 0 },
+  "capabilities": [
+    { "id": "play", "type": "action", "label": "Play", "command": { "op": "play" } },
+    { "id": "pause", "type": "action", "label": "Pause", "command": { "op": "pause" } },
+    { "id": "play_pause", "type": "action", "label": "Play or pause", "command": { "op": "toggle" } },
+    { "id": "stop", "type": "action", "label": "Stop", "command": { "op": "stop" } },
+    {
+      "id": "volume",
+      "type": "level",
+      "label": "Volume",
+      "params": { "value": { "type": "number", "integer": true, "min": 0, "max": 100 } },
+      "command": { "op": "volume", "level": "{{value}}" },
+      "stateJsonPath": "$.volume"
+    },
+    {
+      "id": "mute",
+      "type": "toggle",
+      "label": "Mute",
+      "command": { "op": "mute", "value": "{{value}}" },
+      "stateJsonPath": "$.muted"
+    },
+    {
+      "id": "playback",
+      "type": "sensor",
+      "label": "Playback (playing, paused, stopped, buffering or idle)",
+      "stateJsonPath": "$.state",
+      "values": ["playing", "paused", "stopped", "buffering", "idle"]
+    },
+    { "id": "title", "type": "sensor", "label": "What is playing", "stateJsonPath": "$.title" }
+  ]
+}

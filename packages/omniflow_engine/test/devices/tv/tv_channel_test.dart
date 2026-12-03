@@ -80,6 +80,8 @@ void main() {
       'remote': {'value': 'home'},
       'launch_app': {'app': '111299001912'},
       'toast': {'message': 'Hello'},
+      'switch_input': {'input': 'hdmi1'},
+      'type_text': {'text': 'नमस्ते'},
     };
 
     for (final (manifest, protocol) in [
@@ -104,6 +106,12 @@ void main() {
               c.command,
               TemplateContext(params: params),
             );
+            // A webOS button goes to the pointer socket and Wake-on-LAN to
+            // the network, both before the protocol parses anything.
+            if (rendered is Map &&
+                (rendered['button'] != null || rendered['wakeOnLan'] == true)) {
+              continue;
+            }
             expect(
               () => protocol.parse(rendered),
               returnsNormally,
@@ -176,12 +184,10 @@ void main() {
       final first = tv.registrations.single['payload'] as Map;
       expect(first.containsKey('client-key'), isFalse);
       expect(first['pairingType'], 'PROMPT');
-      expect((first['manifest'] as Map)['permissions'], [
-        'CONTROL_AUDIO',
-        'CONTROL_POWER',
-        'LAUNCH',
-        'WRITE_NOTIFICATION_TOAST',
-      ]);
+      expect(
+        (first['manifest'] as Map)['permissions'],
+        webOs.transport.options['permissions'],
+      );
       expect(
         await secrets.read(deviceSecretKey('tv', 'clientKey')),
         'fake-client-key-1',

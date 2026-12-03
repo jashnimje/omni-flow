@@ -20,6 +20,7 @@ export 'src/api/agent_policy.dart';
 export 'src/api/rule_words_commands.dart'
     show keepStepsLast, ruleMissing, stepsFilled, typedValue;
 export 'src/api/omni_engine.dart';
+export 'src/api/update_check.dart' show FetchLatestRelease, UpdateCheck;
 export 'src/api/security_mode.dart'
     show
         SecurityStates,
@@ -70,12 +71,15 @@ export 'src/devices/mqtt_channel.dart';
 export 'src/devices/nfc/ndef.dart';
 export 'src/devices/serial_channel.dart';
 export 'src/api/serial_commands.dart' show DescribedSerialPorts, SerialCommands;
+export 'src/devices/serial_lines.dart';
 export 'src/devices/tuya_channel.dart';
 export 'src/devices/virtual_channel.dart';
 export 'src/devices/tv/tv_channel.dart';
 export 'src/devices/tv/tv_socket.dart'
     show TvPairingException, TvCertificateMismatchException, certificateSha256;
 export 'src/devices/wiz_push.dart';
+export 'src/net/net_platform.dart' show NetPlatform, LocalNet, PortState;
+export 'src/net/speed_test.dart' show SpeedServer, SpeedSample;
 export 'src/devices/wiz_scenes.dart'
     show colourWords, lightStepWords, whiteWords;
 export 'src/manifest/capability.dart';

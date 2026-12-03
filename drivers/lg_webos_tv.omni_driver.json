@@ -9,50 +9,248 @@
     "port": 3001,
     "protocol": "webos",
     "pairingTimeoutMs": 60000,
-    "permissions": ["CONTROL_AUDIO", "CONTROL_POWER", "LAUNCH", "WRITE_NOTIFICATION_TOAST"]
+    "permissions": [
+      "CONTROL_AUDIO",
+      "CONTROL_POWER",
+      "LAUNCH",
+      "WRITE_NOTIFICATION_TOAST",
+      "CONTROL_INPUT_TEXT",
+      "CONTROL_INPUT_MEDIA_PLAYBACK",
+      "CONTROL_INPUT_TV",
+      "CONTROL_INPUT_JOYSTICK",
+      "CONTROL_MOUSE_AND_KEYBOARD",
+      "READ_INPUT_DEVICE_LIST",
+      "READ_INSTALLED_APPS",
+      "READ_RUNNING_APPS",
+      "READ_POWER_STATE",
+      "READ_NETWORK_STATE",
+      "READ_CURRENT_CHANNEL"
+    ]
   },
   "settings": [
-    { "key": "clientKey", "label": "Client key (issued when you accept the pairing prompt on the TV)", "secret": true, "help": "The key the TV gives OmniFlow when you accept it. You never type it: pair the TV and press Accept on the TV screen, and it is saved on this phone." },
-    { "key": "certSha256", "label": "Pinned TLS certificate SHA-256 (stored on first connect over wss)", "secret": true, "help": "A fingerprint of the TV's security certificate, saved the first time OmniFlow connects, so another device cannot pretend to be the TV. You never type it." }
+    {
+      "key": "clientKey",
+      "label": "Client key (issued when you accept the pairing prompt on the TV)",
+      "secret": true,
+      "help": "The key the TV gives OmniFlow when you accept it. You never type it: pair the TV and press Accept on the TV screen, and it is saved on this phone."
+    },
+    {
+      "key": "certSha256",
+      "label": "Pinned TLS certificate SHA-256 (stored on first connect over wss)",
+      "secret": true,
+      "help": "A fingerprint of the TV's security certificate, saved the first time OmniFlow connects, so another device cannot pretend to be the TV. You never type it."
+    },
+    {
+      "key": "mac",
+      "label": "MAC address, for Wake-on-LAN (optional)",
+      "help": "The TV's hardware address, used to turn it on over Wi-Fi. OmniFlow fills it in when the TV gives it at pairing. Otherwise, on the TV open Settings, then About or Network, and look for MAC address, six pairs like 3c:2e:ff:11:22:33."
+    }
   ],
-  "setup": ["pair"],
-  "statePoll": { "intervalSeconds": 60, "command": { "uri": "ssap://audio/getVolume" } },
-  "reliability": { "timeoutMs": 3000, "retries": 1 },
+  "setup": [
+    "pair",
+    "configure:mac?"
+  ],
+  "statePoll": {
+    "intervalSeconds": 60,
+    "command": {
+      "uri": "ssap://audio/getVolume"
+    }
+  },
+  "reliability": {
+    "timeoutMs": 3000,
+    "retries": 1
+  },
   "capabilities": [
     {
       "id": "volume",
       "type": "level",
       "label": "Volume",
-      "params": { "value": { "type": "number", "min": 0, "max": 100, "integer": true } },
-      "command": { "uri": "ssap://audio/setVolume", "payload": { "volume": "{{value}}" } },
+      "params": {
+        "value": {
+          "type": "number",
+          "min": 0,
+          "max": 100,
+          "integer": true
+        }
+      },
+      "command": {
+        "uri": "ssap://audio/setVolume",
+        "payload": {
+          "volume": "{{value}}"
+        }
+      },
       "stateJsonPath": "$.volume"
     },
     {
       "id": "mute",
       "type": "toggle",
       "label": "Mute",
-      "command": { "uri": "ssap://audio/setMute", "payload": { "mute": "{{value}}" } },
+      "command": {
+        "uri": "ssap://audio/setMute",
+        "payload": {
+          "mute": "{{value}}"
+        }
+      },
       "stateJsonPath": "$.muted"
     },
     {
       "id": "power_off",
       "type": "action",
       "label": "Turn off",
-      "command": { "uri": "ssap://system/turnOff" }
+      "command": {
+        "uri": "ssap://system/turnOff"
+      }
     },
     {
       "id": "launch_app",
       "type": "action",
       "label": "Open app or input",
-      "params": { "app": { "type": "string", "pattern": "[A-Za-z0-9][A-Za-z0-9._-]{0,127}" } },
-      "command": { "uri": "ssap://system.launcher/launch", "payload": { "id": "{{app}}" } }
+      "params": {
+        "app": {
+          "type": "string",
+          "pattern": "[A-Za-z0-9][A-Za-z0-9._-]{0,127}"
+        }
+      },
+      "command": {
+        "uri": "ssap://system.launcher/launch",
+        "payload": {
+          "id": "{{app}}"
+        }
+      }
     },
     {
       "id": "toast",
       "type": "action",
       "label": "Show a message",
-      "params": { "message": { "type": "string", "pattern": "[^\\x00-\\x1f\\x7f]{1,100}" } },
-      "command": { "uri": "ssap://system.notifications/createToast", "payload": { "message": "{{message}}" } }
+      "params": {
+        "message": {
+          "type": "string",
+          "pattern": "[^\\x00-\\x1f\\x7f]{1,100}"
+        }
+      },
+      "command": {
+        "uri": "ssap://system.notifications/createToast",
+        "payload": {
+          "message": "{{message}}"
+        }
+      }
+    },
+    {
+      "id": "remote",
+      "type": "dpad_remote",
+      "label": "Remote",
+      "command": {
+        "button": "{{value}}",
+        "buttonMap": {
+          "up": "UP",
+          "down": "DOWN",
+          "left": "LEFT",
+          "right": "RIGHT",
+          "ok": "ENTER",
+          "back": "BACK",
+          "home": "HOME"
+        }
+      }
+    },
+    {
+      "id": "play",
+      "type": "action",
+      "label": "Play",
+      "command": {
+        "uri": "ssap://media.controls/play"
+      }
+    },
+    {
+      "id": "pause",
+      "type": "action",
+      "label": "Pause",
+      "command": {
+        "uri": "ssap://media.controls/pause"
+      }
+    },
+    {
+      "id": "stop",
+      "type": "action",
+      "label": "Stop",
+      "command": {
+        "uri": "ssap://media.controls/stop"
+      }
+    },
+    {
+      "id": "rewind",
+      "type": "action",
+      "label": "Rewind",
+      "command": {
+        "uri": "ssap://media.controls/rewind"
+      }
+    },
+    {
+      "id": "fast_forward",
+      "type": "action",
+      "label": "Fast forward",
+      "command": {
+        "uri": "ssap://media.controls/fastForward"
+      }
+    },
+    {
+      "id": "channel_up",
+      "type": "action",
+      "label": "Channel up",
+      "command": {
+        "uri": "ssap://tv/channelUp"
+      }
+    },
+    {
+      "id": "channel_down",
+      "type": "action",
+      "label": "Channel down",
+      "command": {
+        "uri": "ssap://tv/channelDown"
+      }
+    },
+    {
+      "id": "switch_input",
+      "type": "action",
+      "label": "Switch input",
+      "params": {
+        "input": {
+          "type": "string",
+          "pattern": "[A-Za-z0-9][A-Za-z0-9._:-]{0,63}"
+        }
+      },
+      "command": {
+        "uri": "ssap://tv/switchInput",
+        "payload": {
+          "inputId": "{{input}}"
+        }
+      }
+    },
+    {
+      "id": "type_text",
+      "type": "action",
+      "label": "Type text",
+      "highRisk": true,
+      "params": {
+        "text": {
+          "type": "string",
+          "pattern": "[^\\x00-\\x1f\\x7f]{1,1000}"
+        }
+      },
+      "command": {
+        "uri": "ssap://com.webos.service.ime/insertText",
+        "payload": {
+          "text": "{{text}}",
+          "replace": 0
+        }
+      }
+    },
+    {
+      "id": "wake_on_lan",
+      "type": "action",
+      "label": "Turn on (Wake-on-LAN)",
+      "command": {
+        "wakeOnLan": true
+      }
     }
   ]
 }

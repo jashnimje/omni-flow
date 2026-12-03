@@ -3,6 +3,7 @@ import '../devices/board.dart' show isBoardDriver;
 import '../devices/device.dart';
 import '../devices/device_service.dart' show setupNeedsSetting;
 import '../devices/http_channel.dart' show hueUsernameSecret;
+import '../devices/atv/atv_names.dart';
 import '../devices/tv/tizen_protocol.dart';
 import '../devices/tv/webos_protocol.dart';
 import '../manifest/driver_manifest.dart';
@@ -27,6 +28,8 @@ String? pairingProofSecret(DriverManifest manifest) {
       'tizen' => const TizenProtocol().pairingSecret,
       _ => null,
     },
+    // The TV's certificate is pinned when the code is accepted.
+    PairingMethod.code => atvPairedSecret,
     PairingMethod.adb || null => null,
   };
 }

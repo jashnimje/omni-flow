@@ -4,6 +4,7 @@ import 'package:args/args.dart';
 import 'package:args/command_runner.dart';
 
 import '../devices/board.dart' show boardSensorReadings, isSerialHost;
+import 'api_verb.dart';
 import 'omni_command_runner.dart';
 import 'one_shot.dart';
 
@@ -140,7 +141,7 @@ List<Command<int>> boardPartVerbs() => [
   ),
 ];
 
-class _Verb extends Command<int> {
+class _Verb extends Command<int> with SendsApiCommand {
   _Verb(
     this.name,
     this.description,
@@ -156,6 +157,7 @@ class _Verb extends Command<int> {
   final String name;
   @override
   final String description;
+  @override
   final String apiCommand;
   final Map<String, Object?> Function(ArgResults a) _build;
   final String usageLine;

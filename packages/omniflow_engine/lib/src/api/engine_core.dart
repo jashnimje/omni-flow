@@ -7,6 +7,7 @@ import 'houses.dart';
 import '../dag/canonical.dart';
 import '../dag/flow_engine.dart';
 import '../devices/adb/adb_channel.dart';
+import '../devices/atv/atv_channel.dart';
 import '../devices/board.dart';
 import '../devices/device.dart';
 import '../devices/device_service.dart';
@@ -68,6 +69,19 @@ class EngineCore {
   final TvWebSocketChannel tv;
   final AdbChannel adb;
   late final FlowEngine flows;
+
+  /// The Android TV Remote protocol v2, for TVs paired with the code on
+  /// their screen (and as a second route for an Android TV over ADB).
+  late final AtvRemoteChannel atv;
+
+  /// Told a device id when the device is removed or one of its secrets is
+  /// set, so a channel holding a connection or a session for it drops it
+  /// and the next command starts again with the secrets as they are now.
+  final forgetters = <void Function(String deviceId)>[];
+
+  /// Reads a TV's MAC address after it pairs, so it can be woken over the
+  /// network later. Best effort, and null where nothing is wired.
+  Future<String?> Function(Device device, DriverManifest manifest)? learnTvMac;
 
   /// The user drivers an agent registered and the user has not approved:
   /// everything they drive is high risk.
@@ -278,6 +292,9 @@ String pairingPrompt(
   PairingMethod.hueBridge =>
     'Press the round link button on the Hue bridge at ${device.host}, '
         'then start pairing within 30 seconds',
+  PairingMethod.code =>
+    'Keep the TV on. Start pairing, then type the code the TV shows into '
+        'OmniFlow',
   PairingMethod.secret =>
     '${pairing.instructions ?? 'Get the ${pairing.secret} from the device'}. '
         'Then store it with: omni secret set ${device.id} ${pairing.secret}',

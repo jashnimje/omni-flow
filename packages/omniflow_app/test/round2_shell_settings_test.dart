@@ -323,10 +323,12 @@ void main() {
       expect(kinds(), isEmpty, reason: 'the kinds wait for the drivers');
       await tester.pump(const Duration(milliseconds: 250));
       final during = kinds();
+      // Sensors is always there: a sensor wired to a board needs no driver.
       expect(during, [
         'manual-kind-lights',
         'manual-kind-plugs',
         'add-another-phone',
+        'manual-kind-sensors',
       ]);
       await tester.pumpAndSettle();
       expect(kinds(), during);

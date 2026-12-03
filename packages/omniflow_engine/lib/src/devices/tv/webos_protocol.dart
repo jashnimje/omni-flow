@@ -57,6 +57,14 @@ const webOsDefaultPermissions = [
 ];
 
 const webOsGetVolume = 'ssap://audio/getVolume';
+const webOsPointerSocket =
+    'ssap://com.webos.service.networkinput/getPointerInputSocket';
+const webOsInsertText = 'ssap://com.webos.service.ime/insertText';
+const webOsMaxText = 1000;
+
+/// A pointer socket button name: `UP`, `ENTER`, `BACK`, `HOME`, `RED`,
+/// `1` and the like, as aiowebostv's `button()` sends them.
+final webOsButton = RegExp(r'^[A-Z0-9_]{1,20}$');
 const webOsCreateToast = 'ssap://system.notifications/createToast';
 const webOsLaunch = 'ssap://system.launcher/launch';
 const webOsToastMaxLength = 100;
@@ -122,6 +130,15 @@ class WebOsProtocol implements TvProtocol {
         throw ArgumentError(
           'a toast is 1 to $webOsToastMaxLength characters on one line',
         );
+      }
+    }
+    if (uri == webOsInsertText) {
+      final text = body?['text'];
+      if (text is! String ||
+          text.isEmpty ||
+          text.length > webOsMaxText ||
+          _controlChars.hasMatch(text)) {
+        throw ArgumentError('typed text is 1 to $webOsMaxText characters');
       }
     }
     if (uri == webOsLaunch) {

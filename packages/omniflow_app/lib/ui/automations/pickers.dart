@@ -15,6 +15,8 @@ import '../../state/clock.dart' show hour12Provider, timeOfDayText;
 import '../../state/device_features.dart';
 import '../../state/providers.dart';
 import '../design/design.dart';
+import '../lights/fade_step_form.dart' show fadeStepForm, isFadeStep;
+import '../lights/light_parts.dart' show LightIcons;
 import '../settings/home_location_page.dart' show HomeLocationPage;
 import 'form_parts.dart';
 import 'library_sheet.dart';

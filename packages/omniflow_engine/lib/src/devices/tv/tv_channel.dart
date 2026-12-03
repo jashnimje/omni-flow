@@ -6,6 +6,7 @@ import '../../storage/secret_store.dart';
 import '../../template/template_renderer.dart';
 import '../../transports/packet_tap.dart';
 import '../../transports/udp_transport.dart';
+import '../adb/wake_on_lan.dart';
 import '../channels.dart';
 import '../device.dart';
 import 'tizen_protocol.dart';
@@ -33,12 +34,15 @@ class TvWebSocketChannel implements DriverChannel {
     Map<String, TvProtocol>? protocols,
     this.pairingCooldown = const Duration(minutes: 1),
     DateTime Function()? clock,
-  }) : _protocols =
+    WakeOnLanSender? wake,
+  }) : _wake = wake ?? broadcastWakeOnLan,
+       _protocols =
            protocols ??
            const {'webos': WebOsProtocol(), 'tizen': TizenProtocol()},
        _clock = clock ?? DateTime.now;
 
   final SecretStore _secrets;
+  final WakeOnLanSender _wake;
   final PacketTap? _tap;
   final TemplateRenderer _renderer;
   final Map<String, TvProtocol> _protocols;
@@ -89,11 +93,34 @@ class TvWebSocketChannel implements DriverChannel {
   Future<ChannelReply> send(ChannelRequest request) async {
     final device = request.device;
     final protocol = _protocolFor(request.manifest.transport);
-    final command = protocol.parse(
-      _renderer.render(request.command, request.context),
-    );
+    final rendered = _renderer.render(request.command, request.context);
     final reliability = request.manifest.reliability;
     final timeout = Duration(milliseconds: reliability.timeoutMs);
+    if (rendered is Map && rendered['wakeOnLan'] == true) {
+      // A TV in standby has no WebSocket to open: the packet wakes it.
+      final mac = device.settings['mac'];
+      if (mac is! String || mac.isEmpty) {
+        throw CommandFailedException(
+          'set the mac setting of ${device.id} to turn it on over the network',
+        );
+      }
+      await _wake(wakeOnLanPacketFor(mac));
+      return const ChannelReply({'sent': 'wake_on_lan'});
+    }
+    if (protocol is WebOsProtocol &&
+        rendered is Map &&
+        rendered['button'] != null) {
+      var button = rendered['button'];
+      final map = rendered['buttonMap'];
+      if (map != null) {
+        if (map is! Map || !map.containsKey(button)) {
+          throw ArgumentError('"$button" is not in the command buttonMap');
+        }
+        button = map[button];
+      }
+      return _webOsButton(request, protocol, button, timeout);
+    }
+    final command = protocol.parse(rendered);
     for (var attempt = 0; attempt <= reliability.retries; attempt++) {
       final connection = await _connection(request, protocol, timeout);
       try {
@@ -240,6 +267,61 @@ class TvWebSocketChannel implements DriverChannel {
         : _defaultPairingTimeout;
   }
 
+  /// The webOS pointer sockets, one per TV, for the d-pad and the other
+  /// remote buttons the main socket has no request for.
+  final _pointers = <String, TvSocket>{};
+
+  /// Presses one remote button on a webOS TV through its pointer input
+  /// socket, which the paired connection hands out. The socket must be on
+  /// the TV's own address, and over `wss` it must present the pinned
+  /// certificate.
+  Future<ChannelReply> _webOsButton(
+    ChannelRequest request,
+    WebOsProtocol protocol,
+    Object? button,
+    Duration timeout,
+  ) async {
+    if (button is! String || !webOsButton.hasMatch(button)) {
+      throw ArgumentError('a webOS button is capitals, digits or _');
+    }
+    final device = request.device;
+    var pointer = _pointers[device.id];
+    if (pointer == null || pointer.isClosed) {
+      final connection = await _connection(request, protocol, timeout);
+      final reply = await protocol.deliver(
+        connection,
+        const WebOsRequest(webOsPointerSocket, null),
+        deviceId: device.id,
+        timeout: timeout,
+      );
+      final path = Uri.tryParse('${reply.json?['socketPath'] ?? ''}');
+      if (path == null ||
+          path.host != device.host ||
+          !(path.scheme == 'ws' || path.scheme == 'wss')) {
+        throw CommandFailedException(
+          '${device.id} gave no pointer socket on its own address',
+        );
+      }
+      final pin = path.scheme == 'wss'
+          ? normalizeFingerprint(
+              await _secrets.read(
+                deviceSecretKey(device.id, tvCertificateSecret),
+              ),
+            )
+          : null;
+      pointer = await TvSocket.connect(
+        deviceId: device.id,
+        uri: path,
+        timeout: timeout,
+        pinnedSha256: pin,
+        tap: _tap,
+      );
+      _pointers[device.id] = pointer;
+    }
+    pointer.sendText('type:button\nname:$button\n\n');
+    return ChannelReply({'sent': button});
+  }
+
   /// Drops the device's connection and any pairing refusal, so the next
   /// command reconnects with the secrets as they are now. Call it after a
   /// TV secret is set.
@@ -249,7 +331,10 @@ class TvWebSocketChannel implements DriverChannel {
     _staleKeys.remove(deviceId);
   }
 
-  void _drop(String deviceId) => _connections.remove(deviceId)?.socket.close();
+  void _drop(String deviceId) {
+    _connections.remove(deviceId)?.socket.close();
+    _pointers.remove(deviceId)?.close();
+  }
 
   Future<void> close() async {
     _closed = true;
@@ -257,6 +342,10 @@ class TvWebSocketChannel implements DriverChannel {
       c.socket.close();
     }
     _connections.clear();
+    for (final p in _pointers.values) {
+      p.close();
+    }
+    _pointers.clear();
     for (final s in [..._opening]) {
       s.close();
     }

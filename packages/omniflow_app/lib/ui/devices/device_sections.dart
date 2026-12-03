@@ -172,9 +172,13 @@ Future<void> removeDevice(
 /// What a device that stopped answering shows instead of its controls:
 /// what happened in plain words, and what to try.
 class OfflineHelp extends ConsumerWidget {
-  const OfflineHelp({super.key, required this.device});
+  const OfflineHelp({super.key, required this.device, this.withReason = true});
 
   final DeviceView device;
+
+  /// False when the page already says why above, beside the greyed switch:
+  /// then only when it stopped answering shows here.
+  final bool withReason;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -186,8 +190,10 @@ class OfflineHelp extends ConsumerWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         OmniBanner.error(
-          'Not answering$since. It may be switched off at the wall, or on '
-          'another Wi-Fi.',
+          withReason
+              ? 'Not answering$since. It may be switched off at the wall, or '
+                    'on another Wi-Fi.'
+              : 'Not answering$since. Its controls work again once it answers.',
           key: ValueKey('offline-${d.id}'),
         ),
         Padding(

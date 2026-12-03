@@ -24,6 +24,30 @@ enum AgentAccess {
 /// The commands an agent may send at [AgentAccess.read]: they only read or
 /// simulate.
 const _readCommands = {
+  // TVs, media and devices: what a TV's remote can do and shows, what
+  // plays, what a media server holds, where a cast can go, the Sonos
+  // groups, a WLED's effects, an ESPHome device's parts, whether a Tuya
+  // sign-in is kept (never the secret), the light effects and music sync,
+  // the IR library and remotes, and a mirror's frame counts.
+  'remote.info',
+  'remote.state',
+  'remote.apps',
+  'remote.inputs',
+  'media.state',
+  'media.browse',
+  'media.players',
+  'cast.targets',
+  'sonos.groups',
+  'wled.info',
+  'esphome.info',
+  'tuya.cloud.status',
+  'lights.effect.list',
+  'lights.music.status',
+  'ir.codesets',
+  'ir.remote',
+  'ir.status',
+  'ir.encode',
+  'tv.mirror.status',
   'agent.access',
   'agent.describe',
   'android.find',
@@ -85,6 +109,8 @@ const _readCommands = {
   // An unsaved rule's words and what it still needs, never saved.
   'rule.words',
   'suggest.list',
+  // Whether a newer release is out, read from the public GitHub releases.
+  'update.check',
   'scene.list',
   'tag.list',
   'thing.next',
@@ -112,6 +138,34 @@ const _readCommands = {
 /// What [AgentAccess.setup] adds: setting the home up. Automations an agent
 /// saves are still untrusted, so a high-risk one waits for the user.
 const _setupCommands = {
+  // A TV's remote keys, text, apps, inputs and power, as a person with the
+  // remote would. Typing on another person's phone stays the user's.
+  'remote.key',
+  'remote.text',
+  'remote.launch',
+  'remote.input',
+  'remote.power',
+  'tv.helper.text',
+  // Playing, pausing and volume, casting a link (a file from this phone is
+  // the user's), Sonos groups and announcements, light effects and music
+  // sync (the engine never opens a microphone), and IR remotes.
+  'media.control',
+  'media.volume',
+  'media.play',
+  'cast.play',
+  'cast.stop',
+  'sonos.join',
+  'sonos.leave',
+  'sonos.announce',
+  'lights.effect.save',
+  'lights.effect.start',
+  'lights.effect.stop',
+  'lights.music.start',
+  'lights.music.frame',
+  'lights.music.stop',
+  'ir.send',
+  'ir.ac',
+  'ir.add',
   // An imported automation is always saved untrusted, so a risky step
   // waits for the user, and saved templates are the home's own.
   'automation.import',
@@ -217,10 +271,27 @@ const _setupCommands = {
   'mqtt.browse.stop',
   'mqtt.browse.tree',
   'mqtt.publish',
+  // Waking a saved computer, as pressing its power button would.
+  'net.wake',
 };
 
 /// Why each command no agent may send is the user's alone.
 const _userOnly = {
+  'remote.pair': 'pairing needs someone at the TV to read its code',
+  'plex.link.start': 'it signs in to your Plex account',
+  'plex.link.finish': 'keys and passwords never pass through an agent',
+  'tuya.cloud.signin': 'keys and passwords never pass through an agent',
+  'tuya.cloud.devices': 'it uses your Tuya cloud sign-in',
+  'tuya.cloud.fetch':
+      'it stores device keys, and keys never pass through an agent',
+  'tuya.cloud.forget': 'it changes what the secret store keeps',
+  'lights.effect.remove': 'removing a moving scene deletes it',
+  'ir.send.raw': 'raw infrared can send any code to anything in the room',
+  'phone.ir': 'only the phone itself says what hardware it has',
+  'tv.mirror.start':
+      'a live picture of the TV screen is the user\'s, and it runs a server '
+      'on the TV',
+  'tv.mirror.stop': 'it ends the user\'s own mirror',
   'agent.access.set': 'only the user decides what an agent may do',
   'automation.approve': 'approving a high-risk automation is the user check',
   'automation.restore':
@@ -305,7 +376,30 @@ const _userOnly = {
   'webhook.remove': 'removing a webhook stops the service that calls it',
   'webhook.listen.set':
       'where the hub listens decides who can reach it, and only you choose',
+  // The network tools list every device on the home network with its
+  // address, maker and open ports, which maps the home for anyone who
+  // reads it, so none of them is open to agents at any level.
+  'net.networks': _netPrivate,
+  'net.scan': _netPrivate,
+  'net.devices': _netPrivate,
+  'net.forget': _netPrivate,
+  'net.ping': _netPrivate,
+  'net.ports': _netPrivate,
+  'net.mac.set': _netPrivate,
+  'net.watch': _netPrivate,
+  'net.watch.check': _netPrivate,
+  'net.settings': _netPrivate,
+  'net.settings.set': _netPrivate,
+  'net.alerts.set': _netPrivate,
+  'net.speed': 'a speed test uses the internet connection for a while',
+  'net.speed.history': _netPrivate,
+  'net.speed.schedule.set': 'a speed test uses the internet connection',
+  'net.wifi': 'the Wi-Fi networks in reach say where the phone or computer is',
 };
+
+const _netPrivate =
+    'the devices on your network and what they answer are a map of your '
+    'home, so only you see them';
 
 /// Each `tv.*` command is also an `android.*` one, and both names get the
 /// same entry here.
@@ -318,6 +412,7 @@ final agentUserOnly = withAndroidNames(_userOnly);
 /// whole phone, so these are the user's even at setup. On a TV they stay
 /// at setup.
 const _phoneScreenOnly = {
+  'tv.helper.text': 'typing on another person\'s phone is the user\'s',
   'tv.input.tap': 'tapping another person\'s phone is the user\'s',
   'tv.input.swipe': 'swiping on another person\'s phone is the user\'s',
   'tv.text': 'typing on another person\'s phone is the user\'s',
@@ -371,6 +466,8 @@ const agentPrivateEventKeys = {
   'bluetooth_disconnected',
   'media_started',
   'media_stopped',
+  // A device that joined the network: its address, MAC and name.
+  'new_device',
 };
 
 /// [result] as an agent at [level] may see it: at read, the
@@ -498,6 +595,11 @@ String? agentRefusal(
       reservedVariable(args['name'] ?? args['var'])) {
     return '${args['name'] ?? args['var']} is the engine\'s own: it says '
         'where you are, and only your phone sets it';
+  }
+  if ((command == 'cast.play' || command == 'sonos.announce') &&
+      args['path'] != null) {
+    return '$command with a file is for the user only: it serves a file '
+        'from this phone or computer to a device on the network';
   }
   if (houseMoveCommands.contains(command) && args['moveTo'] != null) {
     return 'moving a thing or an automation to another house is for the '
