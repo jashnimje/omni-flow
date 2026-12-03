@@ -6,7 +6,6 @@ import 'dart:io';
 
 import 'package:args/command_runner.dart' show UsageException;
 import 'package:omniflow_engine/omniflow_engine.dart';
-import 'package:omniflow_engine/src/cli/devices_cli.dart';
 import 'package:test/test.dart';
 
 /// The verbs parse and reach the engine. The commands themselves are
@@ -29,7 +28,6 @@ void main() {
       engineFactory: (h, {tap}) =>
           OmniEngine.open(home: h, secrets: InMemorySecretStore(), tap: tap),
     );
-    deviceDriverCommands().forEach(runner.addCommand);
     final code = await runner.run(['--home', home.path, ...args]);
     return (code, out.toString());
   }

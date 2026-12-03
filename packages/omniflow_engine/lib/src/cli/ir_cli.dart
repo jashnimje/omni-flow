@@ -12,6 +12,7 @@ class IrCommand extends Command<int> {
   IrCommand() {
     addSubcommand(_IrCodesets());
     addSubcommand(_IrStatus());
+    addSubcommand(_IrRemote());
     addSubcommand(_IrSend());
     addSubcommand(_IrTest());
     addSubcommand(_IrAc());
@@ -289,4 +290,21 @@ class _IrAdd extends _IrVerb {
       'id': ?argResults!.option('id'),
     });
   }
+}
+
+class _IrRemote extends _IrVerb {
+  @override
+  String get apiCommand => 'ir.remote';
+
+  @override
+  final name = 'remote';
+
+  @override
+  final description = 'Show an IR remote: its sender, code set and keys.';
+
+  @override
+  String get invocation => 'omni ir remote ID';
+
+  @override
+  Future<int> run() => handle('ir.remote', {'id': rest(1).single});
 }

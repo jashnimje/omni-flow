@@ -68,9 +68,10 @@ class BoardRuntime {
   /// that name its events load again.
   Future<void> refreshCapabilities() async => _capabilitiesChanged?.call();
 
-  /// Keeps the describe, and the peripherals it lists as the board's
-  /// `periph` setting, which [manifestFor] reads to give the board the
-  /// events they raise.
+  /// Keeps the describe, the peripherals it lists as the board's `periph`
+  /// setting, which [manifestFor] reads to give the board the events they
+  /// raise, and the board's type as its [boardTypeSetting], which its pins
+  /// are checked against.
   Future<void> rememberDescribe(String id, Map<String, Object?> describe) =>
       _remember(id, describe);
 
@@ -84,6 +85,9 @@ class BoardRuntime {
         : null;
     final device = await DriftDeviceStore(_db).get(id);
     if (device == null) return;
+    final type = describe['board'] is String ? describe['board'] : null;
+    final typeChanged =
+        type != null && device.settings[boardTypeSetting] != type;
     final periphChanged =
         periph != null && !valuesEqual(device.settings['periph'], periph);
     // A board that sleeps is kept as such, so it counts as online while it
@@ -91,9 +95,13 @@ class BoardRuntime {
     final sleepChanged =
         describe.containsKey('key') &&
         device.settings[boardSleepSetting] != minutes;
-    if (!periphChanged && !sleepChanged) return;
+    if (!periphChanged && !sleepChanged && !typeChanged) return;
     await _devices.updateDevice(id, (d) {
-      final settings = {...d.settings, 'periph': ?periph};
+      final settings = {
+        ...d.settings,
+        'periph': ?periph,
+        boardTypeSetting: ?type,
+      };
       if (sleepChanged) {
         if (minutes == null) {
           settings.remove(boardSleepSetting);

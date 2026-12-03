@@ -17,9 +17,6 @@ void main() {
       input: const Stream.empty(),
       engineFactory: (_, {tap}) => throw StateError('no engine in this test'),
     );
-    for (final c in mediaCliCommands()) {
-      runner.addCommand(c);
-    }
     try {
       return await runner.run(['--home', home.path, ...args]);
     } on UsageException catch (e) {

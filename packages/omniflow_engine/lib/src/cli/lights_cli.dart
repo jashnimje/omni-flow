@@ -16,6 +16,7 @@ class LightsCommand extends Command<int> {
   LightsCommand({RecorderCommand? Function()? recorder}) {
     addSubcommand(_EffectCommand());
     addSubcommand(_MusicCommand(recorder ?? findRecorder));
+    addSubcommand(_MusicStatusCommand());
   }
 
   @override
@@ -282,5 +283,29 @@ class _MusicCommand extends Command<int> implements ApiVerb {
       await sub.cancel();
       omni.out.writeln();
     }
+  }
+}
+
+/// `omni lights music-status`: whether music sync is running, and on which
+/// lights.
+class _MusicStatusCommand extends Command<int> with SendsApiCommand {
+  @override
+  String get apiCommand => 'lights.music.status';
+
+  @override
+  final name = 'music-status';
+
+  @override
+  final description = 'Whether music sync is running, and on which lights.';
+
+  @override
+  String get invocation => 'omni lights music-status';
+
+  @override
+  Future<int> run() {
+    if (argResults!.rest.isNotEmpty) {
+      throw UsageException('takes no arguments', invocation);
+    }
+    return _send(this, 'lights.music.status', const {});
   }
 }

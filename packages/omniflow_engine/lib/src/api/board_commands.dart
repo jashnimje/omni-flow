@@ -78,9 +78,14 @@ class BoardCommands {
     final device = await _board(id);
     final manifest = _core.registry[device.driverId];
     final pins = objectArg(args, 'pins');
+    final stored = await DriftBoardDescribeStore(_core.db).get(id);
     final parsed = parseBoardPins(
       pins,
       reserved: {for (final c in manifest!.capabilities) c.id},
+      gpio: boardGpioOf(
+        board: device.settings[boardTypeSetting],
+        describe: stored?.describe,
+      ),
     );
     // Checked against the board first, so a pin it cannot do never
     // replaces the pins that work. An offline board is checked when it
@@ -95,10 +100,7 @@ class BoardCommands {
       final problems = pinsUnsupportedBy(parsed, describe);
       if (problems.isNotEmpty) throw ApiError('invalid', problems.join('; '));
     }
-    final known =
-        describe ??
-        (await DriftBoardDescribeStore(_core.db).get(id))?.describe ??
-        const {};
+    final known = describe ?? stored?.describe ?? const {};
     final warnings = [
       ...boardKeyWarnings(known),
       ...strappingPinWarnings(parsed, known),

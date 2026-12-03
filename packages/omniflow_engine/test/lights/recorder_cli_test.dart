@@ -2,7 +2,6 @@ import 'dart:io';
 
 import 'package:args/command_runner.dart';
 
-import 'package:omniflow_engine/src/cli/lights_cli.dart';
 import 'package:omniflow_engine/src/cli/omni_command_runner.dart';
 import 'package:omniflow_engine/src/lights/mic_recorder.dart';
 import 'package:test/test.dart';
@@ -73,15 +72,18 @@ void main() {
       final runner = OmniCommandRunner(
         out: out,
         engineFactory: (_, {tap}) => throw StateError('no engine'),
-      )..addCommand(LightsCommand(recorder: () => null));
+        recorder: () => null,
+      );
       final code = await runner.run(['lights', 'music', '--lights', 'desk']);
       expect(code, 1);
       expect(out.toString(), contains('No recorder found'));
     });
 
     test('music and effect save check their options', () async {
-      final runner = OmniCommandRunner(out: StringBuffer())
-        ..addCommand(LightsCommand(recorder: () => null));
+      final runner = OmniCommandRunner(
+        out: StringBuffer(),
+        recorder: () => null,
+      );
       await expectLater(
         runner.run(['lights', 'music']),
         throwsA(isA<UsageException>()),

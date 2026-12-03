@@ -6,6 +6,8 @@ import '../manifest/validation.dart';
 import '../transports/udp_transport.dart' show TransportTimeoutException;
 import 'channels.dart';
 import 'device.dart';
+import '../ir/ir_remote.dart' show irManifestFor, isIrRemote;
+import 'esphome/esphome_manifest.dart' show esphomeManifestFor, isEsphomeDriver;
 import 'wiz_pilot.dart' show isWizPilot, wizManifestFor;
 
 /// What a board pin is used for, as the firmware names it.
@@ -179,10 +181,109 @@ const boardPinKinds = [
 
 final _pinName = RegExp(r'^[a-z][a-z0-9_]*$');
 
+/// The GPIO numbers a kind of board has, for checking a `pins` setting
+/// before anything is sent. What each pin can do is checked against the
+/// board's describe ([pinsUnsupportedBy]).
+class BoardGpio {
+  const BoardGpio(this.ranges, {this.board, this.taken = const {}});
+
+  /// The GPIO numbers, as inclusive ranges.
+  final List<(int, int)> ranges;
+
+  /// The board type, for the words of a refusal.
+  final String? board;
+
+  /// Pins the board has that its module keeps for itself, with what for.
+  final Map<int, String> taken;
+
+  /// Every board before the ESP32-S3: GPIO 0 to 39.
+  static const legacy = BoardGpio([(0, 39)]);
+
+  bool has(int pin) => ranges.any((r) => pin >= r.$1 && pin <= r.$2);
+
+  /// Why [pin] cannot be used on this board, or null when it can.
+  String? refusal(int pin) {
+    if (!has(pin)) {
+      final words = ranges.map((r) => '${r.$1} to ${r.$2}').join(' or ');
+      return board == null
+          ? 'must be a GPIO number $words'
+          : 'must be a GPIO number the $board has: $words';
+    }
+    if (taken[pin] case final use?) {
+      return 'GPIO $pin on the $board is $use, so it cannot be used: pick '
+          'another pin';
+    }
+    return null;
+  }
+}
+
+/// The GPIO numbers of the board types that differ from
+/// [BoardGpio.legacy], by the name the firmware reports.
+///
+/// An ESP32-S3 N16R8 has GPIO 0 to 21 and 26 to 48. Its native USB port,
+/// the flash, the octal PSRAM and UART0 hold some of them.
+const boardGpios = {
+  'esp32s3': BoardGpio(
+    [(0, 21), (26, 48)],
+    board: 'esp32s3',
+    taken: {
+      19: 'the native USB port (D-)',
+      20: 'the native USB port (D+)',
+      26: 'wired to the flash memory',
+      27: 'wired to the flash memory',
+      28: 'wired to the flash memory',
+      29: 'wired to the flash memory',
+      30: 'wired to the flash memory',
+      31: 'wired to the flash memory',
+      32: 'wired to the flash memory',
+      33: 'wired to the PSRAM memory',
+      34: 'wired to the PSRAM memory',
+      35: 'wired to the PSRAM memory',
+      36: 'wired to the PSRAM memory',
+      37: 'wired to the PSRAM memory',
+      43: 'the USB serial port (UART0 TX)',
+      44: 'the USB serial port (UART0 RX)',
+    },
+  ),
+};
+
+/// The setting a board keeps its type in (`esp32`, `esp32s3`), from its
+/// describe, so its pins are checked against the GPIOs it has.
+const boardTypeSetting = 'board';
+
+/// The GPIOs of a board: its type's entry in [boardGpios], else
+/// [BoardGpio.legacy]. A describe that lists a pin above the top of that
+/// range raises the top to it, for a board newer than the table.
+BoardGpio boardGpioOf({Object? board, Map<String, Object?>? describe}) {
+  final type = board ?? describe?['board'];
+  final known = boardGpios[type] ?? BoardGpio.legacy;
+  final listed = describe?['pins'];
+  final top = known.ranges.last.$2;
+  final highest = [
+    if (listed is List)
+      for (final p in listed)
+        if (p is Map && p['pin'] is int) p['pin'] as int,
+  ].fold<int>(top, (a, b) => b > a ? b : a);
+  if (highest == top) return known;
+  return BoardGpio(
+    [
+      ...known.ranges.take(known.ranges.length - 1),
+      (known.ranges.last.$1, highest),
+    ],
+    board: known.board ?? (type is String ? type : null),
+    taken: known.taken,
+  );
+}
+
 /// Parses and checks a `pins` setting. [reserved] are the driver's own
-/// capability ids, which a pin name may not take. Throws a
-/// [ValidationException] listing every problem.
-List<BoardPin> parseBoardPins(Object? json, {Set<String> reserved = const {}}) {
+/// capability ids, which a pin name may not take. [gpio] are the GPIOs of
+/// the board ([boardGpioOf]). Throws a [ValidationException] listing every
+/// problem.
+List<BoardPin> parseBoardPins(
+  Object? json, {
+  Set<String> reserved = const {},
+  BoardGpio gpio = BoardGpio.legacy,
+}) {
   if (json == null) return const [];
   final issues = <ValidationIssue>[];
   if (json is! Map) {
@@ -212,8 +313,9 @@ List<BoardPin> parseBoardPins(Object? json, {Set<String> reserved = const {}}) {
     }
     final pin = spec['pin'];
     final mode = PinMode.fromWire(spec['mode']);
-    if (pin is! int || pin < 0 || pin > 39) {
-      issues.add(ValidationIssue('$path.pin', 'must be a GPIO number 0 to 39'));
+    final refusal = gpio.refusal(pin is int ? pin : -1);
+    if (refusal != null) {
+      issues.add(ValidationIssue('$path.pin', refusal));
     }
     if (mode == null) {
       issues.add(
@@ -223,7 +325,7 @@ List<BoardPin> parseBoardPins(Object? json, {Set<String> reserved = const {}}) {
         ),
       );
     }
-    if (pin is! int || pin < 0 || pin > 39 || mode == null) continue;
+    if (pin is! int || refusal != null || mode == null) continue;
     final clash = used[pin];
     if (clash != null) {
       issues.add(ValidationIssue('$path.pin', 'pin $pin is already "$clash"'));
@@ -302,6 +404,7 @@ List<BoardPin> boardPinsOf(Device device, DriverManifest manifest) =>
     ? parseBoardPins(
         device.settings['pins'],
         reserved: {for (final c in manifest.capabilities) c.id},
+        gpio: boardGpioOf(board: device.settings[boardTypeSetting]),
       )
     : const [];
 
@@ -419,6 +522,8 @@ List<String>? periphTypesOf(Map<String, Object?> describe) {
 DriverManifest? manifestFor(DriverRegistry registry, Device device) {
   final base = registry[device.driverId];
   if (isWizPilot(base)) return wizManifestFor(base!, device);
+  if (isEsphomeDriver(base)) return esphomeManifestFor(base!, device);
+  if (isIrRemote(base)) return irManifestFor(base!, device);
   if (base == null || !isBoardDriver(base)) return base;
   final pins = boardPinsOf(device, base);
   final periph = device.settings['periph'];
@@ -893,6 +998,7 @@ List<String> boardKeyWarnings(Map<String, Object?> describe) => [
 const strappingPins = {
   'esp8266': {0, 2, 15},
   'esp32': {0, 2, 5, 12, 15},
+  'esp32s3': {0, 3, 45, 46},
 };
 
 /// The boot strapping GPIOs of the board [describe] names, in order.

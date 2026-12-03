@@ -21,13 +21,20 @@ import '../transports/packet_tap.dart';
 import '../version.dart';
 import '../api/ssh_hub_client.dart';
 import 'add_cli.dart';
+import '../lights/mic_recorder.dart';
 import 'api_verb.dart';
 import 'backup_cli.dart';
 import 'hub_cli.dart';
 import 'one_shot.dart';
 import 'house_cli.dart';
 import 'house_view.dart';
+import 'devices_cli.dart';
+import 'ir_cli.dart';
+import 'lights_cli.dart';
 import 'logbook_cli.dart';
+import 'media_cli.dart';
+import 'mirror_cli.dart';
+import 'plex_cli.dart';
 import 'organize_cli.dart';
 import 'board_cli.dart';
 import 'parity_cli.dart';
@@ -72,6 +79,7 @@ class OmniCommandRunner extends CommandRunner<int> {
     EngineFactory? engineFactory,
     this._socketPath,
     HubEnvironment? hubEnvironment,
+    RecorderCommand? Function()? recorder,
   }) : out = out ?? stdout,
        input = input ?? stdin,
        engineFactory = engineFactory ?? defaultEngine,
@@ -362,6 +370,12 @@ class OmniCommandRunner extends CommandRunner<int> {
     addCommand(mqttCommand());
     addCommand(webhookCommand());
     addCommand(netCommand());
+    mediaCliCommands().forEach(addCommand);
+    addCommand(PlexCommand());
+    deviceDriverCommands().forEach(addCommand);
+    addCommand(LightsCommand(recorder: recorder));
+    addCommand(IrCommand());
+    addCommand(MirrorCommand());
     String id(List<String> rest) => _one(rest, 'ID');
     addCommand(
       _Group('flow', 'Validate, save, run and inspect flows.', [
