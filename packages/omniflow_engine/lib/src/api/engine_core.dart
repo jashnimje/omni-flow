@@ -156,8 +156,13 @@ class EngineCore {
   static const _boardOnlineWindow = Duration(seconds: 90);
 
   /// How long a device may go unseen and still count as online: three state
-  /// polls, or three board hellos. Null when nothing reports it regularly.
-  Duration? _onlineWindow(DriverManifest? manifest) {
+  /// polls, or three board hellos, or for a board that sleeps two of its
+  /// sleeps and a minute. Null when nothing reports it regularly.
+  Duration? _onlineWindow(DriverManifest? manifest, [Device? d]) {
+    final sleeps = d?.settings[boardSleepSetting];
+    if (isBoardDriver(manifest) && sleeps is int && sleeps > 0) {
+      return Duration(minutes: 2 * sleeps + 1);
+    }
     if (isBoardDriver(manifest)) return _boardOnlineWindow;
     final seconds = manifest?.statePoll?['intervalSeconds'];
     return seconds is int && seconds > 0
@@ -167,7 +172,7 @@ class EngineCore {
 
   /// How long [d] may go unseen and still count as online, or null when
   /// nothing reports it regularly.
-  Duration? onlineWindowOf(Device d) => _onlineWindow(registry[d.driverId]);
+  Duration? onlineWindowOf(Device d) => _onlineWindow(registry[d.driverId], d);
 
   /// Every device's state changes. The engine feeds it device events.
   late final history = DeviceHistoryLog(this);
@@ -200,7 +205,8 @@ class EngineCore {
 
   Map<String, Object?> deviceJson(Device d) {
     final manifest = registry[d.driverId];
-    final window = _onlineWindow(manifest);
+    final window = _onlineWindow(manifest, d);
+    final wakes = boardAsleepUntil(d);
     return {
       'id': d.id,
       'name': d.name,
@@ -224,6 +230,11 @@ class EngineCore {
           'prompt': pairingPrompt(pairing, d),
         },
       if (window != null) 'online': d.isOnline(DateTime.now(), window),
+      // A board in deep sleep, and when it next wakes.
+      if (wakes != null) ...{
+        'asleep': true,
+        'wakesAt': wakes.toIso8601String(),
+      },
       'settings': d.settings,
       'state': d.state,
       // What a WiZ bulb is doing: a scene by name, a colour or a white.

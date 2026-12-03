@@ -71,6 +71,10 @@ class _FirmwareSheetState extends ConsumerState<_FirmwareSheet> {
   String? _port;
   var _chip = 'esp32';
 
+  /// Erase the whole chip first, so nothing of the old program or its
+  /// saved settings stays. ESP boards only.
+  var _erase = false;
+
   /// The user's own image, when they picked one.
   ({String name, String path})? _own;
   ({String stage, double done})? _progress;
@@ -102,7 +106,7 @@ class _FirmwareSheetState extends ConsumerState<_FirmwareSheet> {
     if (!mounted) return;
     final ports = [
       for (final p in (r['ports'] as List? ?? const []))
-        if ('$p'.startsWith('usb:')) '$p',
+        if ('$p'.startsWith('usb:') || '$p'.startsWith('/dev/')) '$p',
     ];
     setState(() {
       _ports = ports;
@@ -239,8 +243,13 @@ class _FirmwareSheetState extends ConsumerState<_FirmwareSheet> {
     }
     final r = await engine.call(BoardCalls.flash, {
       'port': port,
-      'chip': _chip,
+      // The user's own .bin for the ESP32 family goes to whichever of
+      // ESP32, S2, S3, C3 or C6 is on the port. Its header names the chip
+      // it was built for, and a mismatch is refused before anything is
+      // written.
+      'chip': _own != null && _chip == 'esp32' ? 'esp' : _chip,
       'file': file,
+      if (_erase && _chip != 'uno') 'erase': true,
     });
     if (!mounted) return;
     setState(() {
@@ -339,10 +348,30 @@ class _FirmwareSheetState extends ConsumerState<_FirmwareSheet> {
             title: _own == null ? 'The OmniFlow program' : _own!.name,
             subtitle: _own == null
                 ? 'Or tap to write your own ${_chip == 'uno' ? '.hex' : '.bin'}, built with the Arduino IDE or arduino-cli'
+                : _chip == 'esp32'
+                ? 'Your own program, for an ESP32, S2, S3, C3 or C6. Tap to '
+                      'choose another'
                 : 'Your own program. Tap to choose another',
+            subtitleLines: 2,
             chevron: true,
             onTap: _pickOwn,
           ),
+          if (_chip != 'uno')
+            OmniListRow(
+              key: const ValueKey('fw-erase'),
+              icon: OmniIcons.delete,
+              title: 'Erase the board first',
+              subtitle:
+                  'Wipes everything on it, saved Wi-Fi too. Slower, for a '
+                  'board that misbehaves',
+              subtitleLines: 2,
+              trailing: Switch(
+                value: _erase,
+                onChanged: progress != null
+                    ? null
+                    : (v) => setState(() => _erase = v),
+              ),
+            ),
           if (progress case final p?) ...[
             const SizedBox(height: OmniSpace.md),
             Text(p.stage, key: const ValueKey('fw-stage')),

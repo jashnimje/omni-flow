@@ -20,6 +20,12 @@ export 'src/api/agent_policy.dart';
 export 'src/api/rule_words_commands.dart'
     show keepStepsLast, ruleMissing, stepsFilled, typedValue;
 export 'src/api/omni_engine.dart';
+export 'src/api/security_mode.dart'
+    show
+        SecurityStates,
+        securityArmModes,
+        securitySensorKinds,
+        securityDelayMax;
 export 'src/api/thing_setup.dart'
     show nextSetupStep, pairingProofSecret, settingPresent;
 export 'src/cli/hub_cli.dart';
@@ -63,6 +69,7 @@ export 'src/devices/http_channel.dart';
 export 'src/devices/mqtt_channel.dart';
 export 'src/devices/nfc/ndef.dart';
 export 'src/devices/serial_channel.dart';
+export 'src/api/serial_commands.dart' show DescribedSerialPorts, SerialCommands;
 export 'src/devices/tuya_channel.dart';
 export 'src/devices/virtual_channel.dart';
 export 'src/devices/tv/tv_channel.dart';
@@ -82,6 +89,7 @@ export 'src/storage/keychain_secret_store.dart';
 export 'src/storage/secret_store.dart';
 export 'src/template/template_renderer.dart';
 export 'src/transports/host_exec.dart';
+export 'src/transports/native_serial.dart';
 export 'src/transports/ndjson.dart';
 export 'src/transports/packet_tap.dart';
 export 'src/transports/ssh_executor.dart';

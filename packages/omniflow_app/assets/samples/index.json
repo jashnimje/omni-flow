@@ -1,0 +1,2891 @@
+{
+  "version": 1,
+  "samples": [
+    {
+      "id": "blink",
+      "title": "Blink an LED",
+      "summary": "Turns an LED on and off once a second.",
+      "about": "Switches a pin HIGH and LOW in a loop, which lights and darkens an LED. It shows how a sketch drives an output pin and why an LED needs a resistor in series. Change ON_MS and OFF_MS to change the rhythm.",
+      "category": "Basics",
+      "parts": [
+        "An LED",
+        "A 220 ohm resistor"
+      ],
+      "libraries": [],
+      "boards": [
+        "esp32",
+        "esp8266",
+        "pico_w",
+        "uno"
+      ],
+      "wifi": false,
+      "file": "blink/blink.ino",
+      "wiring": {
+        "esp32": [
+          {
+            "part": "LED long leg, through the 220 ohm resistor",
+            "to": {
+              "gpio": 27
+            }
+          },
+          {
+            "part": "LED short leg",
+            "to": "gnd"
+          }
+        ],
+        "esp8266": [
+          {
+            "part": "LED long leg, through the 220 ohm resistor",
+            "to": {
+              "gpio": 14
+            }
+          },
+          {
+            "part": "LED short leg",
+            "to": "gnd"
+          }
+        ],
+        "pico_w": [
+          {
+            "part": "LED long leg, through the 220 ohm resistor",
+            "to": {
+              "gpio": 15
+            }
+          },
+          {
+            "part": "LED short leg",
+            "to": "gnd"
+          }
+        ],
+        "uno": [
+          {
+            "part": "LED long leg, through the 220 ohm resistor",
+            "to": {
+              "gpio": 2
+            }
+          },
+          {
+            "part": "LED short leg",
+            "to": "gnd"
+          }
+        ]
+      }
+    },
+    {
+      "id": "button_debounce",
+      "title": "Read a button with debounce",
+      "summary": "Counts presses of a push button, each press counted once.",
+      "about": "Reads a push button on a pin with the internal pull-up turned on, so the button only has to join the pin to GND. It shows why a button's bouncing contacts need a short settle time before a press counts. Raise DEBOUNCE_MS if one press still counts twice.",
+      "category": "Basics",
+      "parts": [
+        "A push button"
+      ],
+      "libraries": [],
+      "boards": [
+        "esp32",
+        "esp8266",
+        "pico_w",
+        "uno"
+      ],
+      "wifi": false,
+      "file": "button_debounce/button_debounce.ino",
+      "wiring": {
+        "esp32": [
+          {
+            "part": "Button, one leg",
+            "to": {
+              "gpio": 27
+            }
+          },
+          {
+            "part": "Button, other leg",
+            "to": "gnd"
+          }
+        ],
+        "esp8266": [
+          {
+            "part": "Button, one leg",
+            "to": {
+              "gpio": 14
+            }
+          },
+          {
+            "part": "Button, other leg",
+            "to": "gnd"
+          }
+        ],
+        "pico_w": [
+          {
+            "part": "Button, one leg",
+            "to": {
+              "gpio": 15
+            }
+          },
+          {
+            "part": "Button, other leg",
+            "to": "gnd"
+          }
+        ],
+        "uno": [
+          {
+            "part": "Button, one leg",
+            "to": {
+              "gpio": 2
+            }
+          },
+          {
+            "part": "Button, other leg",
+            "to": "gnd"
+          }
+        ]
+      }
+    },
+    {
+      "id": "pir_motion",
+      "title": "Detect motion with a PIR sensor",
+      "summary": "Reports when a PIR sensor sees someone move nearby.",
+      "about": "Watches the output of a PIR sensor, which goes HIGH while it sees a warm body move. It shows how to read a digital sensor and why a PIR needs time to settle after power on. The two orange trimmers on an HC-SR501 set how long the output stays on and how far it sees.",
+      "category": "Sensors",
+      "parts": [
+        "An HC-SR501 PIR sensor (or an AM312 on 3.3 V)"
+      ],
+      "libraries": [],
+      "boards": [
+        "esp32",
+        "esp8266",
+        "pico_w",
+        "uno"
+      ],
+      "wifi": false,
+      "file": "pir_motion/pir_motion.ino",
+      "wiring": {
+        "esp32": [
+          {
+            "part": "PIR VCC",
+            "to": "5v"
+          },
+          {
+            "part": "PIR OUT",
+            "to": {
+              "gpio": 27
+            }
+          },
+          {
+            "part": "PIR GND",
+            "to": "gnd"
+          }
+        ],
+        "esp8266": [
+          {
+            "part": "PIR VCC",
+            "to": "5v"
+          },
+          {
+            "part": "PIR OUT",
+            "to": {
+              "gpio": 14
+            }
+          },
+          {
+            "part": "PIR GND",
+            "to": "gnd"
+          }
+        ],
+        "pico_w": [
+          {
+            "part": "PIR VCC",
+            "to": "5v"
+          },
+          {
+            "part": "PIR OUT",
+            "to": {
+              "gpio": 15
+            }
+          },
+          {
+            "part": "PIR GND",
+            "to": "gnd"
+          }
+        ],
+        "uno": [
+          {
+            "part": "PIR VCC",
+            "to": "5v"
+          },
+          {
+            "part": "PIR OUT",
+            "to": {
+              "gpio": 2
+            }
+          },
+          {
+            "part": "PIR GND",
+            "to": "gnd"
+          }
+        ]
+      }
+    },
+    {
+      "id": "reed_switch",
+      "title": "Door sensor with a reed switch",
+      "summary": "Reports when a door opens or closes, using a magnet.",
+      "about": "A reed switch closes when a magnet comes near, so with the switch on the door frame and the magnet on the door it tells whether the door is shut. It shows the same pull-up input as a button, with a short settle time. Use the door_open value to sound a buzzer or send an alert.",
+      "category": "Sensors",
+      "parts": [
+        "A reed switch",
+        "A magnet"
+      ],
+      "libraries": [],
+      "boards": [
+        "esp32",
+        "esp8266",
+        "pico_w",
+        "uno"
+      ],
+      "wifi": false,
+      "file": "reed_switch/reed_switch.ino",
+      "wiring": {
+        "esp32": [
+          {
+            "part": "Reed switch, one wire",
+            "to": {
+              "gpio": 27
+            }
+          },
+          {
+            "part": "Reed switch, other wire",
+            "to": "gnd"
+          }
+        ],
+        "esp8266": [
+          {
+            "part": "Reed switch, one wire",
+            "to": {
+              "gpio": 14
+            }
+          },
+          {
+            "part": "Reed switch, other wire",
+            "to": "gnd"
+          }
+        ],
+        "pico_w": [
+          {
+            "part": "Reed switch, one wire",
+            "to": {
+              "gpio": 15
+            }
+          },
+          {
+            "part": "Reed switch, other wire",
+            "to": "gnd"
+          }
+        ],
+        "uno": [
+          {
+            "part": "Reed switch, one wire",
+            "to": {
+              "gpio": 2
+            }
+          },
+          {
+            "part": "Reed switch, other wire",
+            "to": "gnd"
+          }
+        ]
+      }
+    },
+    {
+      "id": "dht22",
+      "title": "Temperature and humidity with a DHT22",
+      "summary": "Prints the temperature and humidity from a DHT22 sensor.",
+      "about": "Reads a DHT22 every two seconds and prints the temperature in degrees C and the humidity in percent, ready for a serial plotter. It shows how to use a sensor library and how to handle a failed reading. Change DHT22 to DHT11 in the sketch for the cheaper blue sensor.",
+      "category": "Sensors",
+      "parts": [
+        "A DHT22 sensor",
+        "A 10k resistor"
+      ],
+      "libraries": [
+        {
+          "name": "DHT sensor library",
+          "version": "1.4.7"
+        },
+        {
+          "name": "Adafruit Unified Sensor",
+          "version": "1.1.15"
+        }
+      ],
+      "boards": [
+        "esp32",
+        "esp8266",
+        "pico_w",
+        "uno"
+      ],
+      "wifi": false,
+      "file": "dht22/dht22.ino",
+      "wiring": {
+        "esp32": [
+          {
+            "part": "DHT22 VCC (pin 1), and one end of the 10k resistor",
+            "to": "3v3"
+          },
+          {
+            "part": "DHT22 data (pin 2), and the other end of the 10k resistor",
+            "to": {
+              "gpio": 27
+            }
+          },
+          {
+            "part": "DHT22 GND (pin 4)",
+            "to": "gnd"
+          }
+        ],
+        "esp8266": [
+          {
+            "part": "DHT22 VCC (pin 1), and one end of the 10k resistor",
+            "to": "3v3"
+          },
+          {
+            "part": "DHT22 data (pin 2), and the other end of the 10k resistor",
+            "to": {
+              "gpio": 14
+            }
+          },
+          {
+            "part": "DHT22 GND (pin 4)",
+            "to": "gnd"
+          }
+        ],
+        "pico_w": [
+          {
+            "part": "DHT22 VCC (pin 1), and one end of the 10k resistor",
+            "to": "3v3"
+          },
+          {
+            "part": "DHT22 data (pin 2), and the other end of the 10k resistor",
+            "to": {
+              "gpio": 15
+            }
+          },
+          {
+            "part": "DHT22 GND (pin 4)",
+            "to": "gnd"
+          }
+        ],
+        "uno": [
+          {
+            "part": "DHT22 VCC (pin 1), and one end of the 10k resistor",
+            "to": "5v"
+          },
+          {
+            "part": "DHT22 data (pin 2), and the other end of the 10k resistor",
+            "to": {
+              "gpio": 2
+            }
+          },
+          {
+            "part": "DHT22 GND (pin 4)",
+            "to": "gnd"
+          }
+        ]
+      }
+    },
+    {
+      "id": "bme280",
+      "title": "Weather readings with a BME280",
+      "summary": "Prints temperature, humidity and air pressure from a BME280.",
+      "about": "Reads a BME280 over I2C and prints the temperature, humidity and pressure in hectopascals. It shows how several I2C devices share two wires, each at its own address. On the Uno use a breakout with a 5 V regulator and level shifter, as the bare sensor takes 3.3 V only.",
+      "category": "Sensors",
+      "parts": [
+        "A BME280 breakout"
+      ],
+      "libraries": [
+        {
+          "name": "Adafruit BME280 Library",
+          "version": "2.3.0"
+        },
+        {
+          "name": "Adafruit Unified Sensor",
+          "version": "1.1.15"
+        },
+        {
+          "name": "Adafruit BusIO",
+          "version": "1.17.4"
+        }
+      ],
+      "boards": [
+        "esp32",
+        "esp8266",
+        "pico_w",
+        "uno"
+      ],
+      "wifi": false,
+      "file": "bme280/bme280.ino",
+      "wiring": {
+        "esp32": [
+          {
+            "part": "BME280 VCC",
+            "to": "3v3"
+          },
+          {
+            "part": "BME280 GND",
+            "to": "gnd"
+          },
+          {
+            "part": "BME280 SDA",
+            "to": {
+              "gpio": 21
+            }
+          },
+          {
+            "part": "BME280 SCL",
+            "to": {
+              "gpio": 22
+            }
+          }
+        ],
+        "esp8266": [
+          {
+            "part": "BME280 VCC",
+            "to": "3v3"
+          },
+          {
+            "part": "BME280 GND",
+            "to": "gnd"
+          },
+          {
+            "part": "BME280 SDA",
+            "to": {
+              "gpio": 4
+            }
+          },
+          {
+            "part": "BME280 SCL",
+            "to": {
+              "gpio": 5
+            }
+          }
+        ],
+        "pico_w": [
+          {
+            "part": "BME280 VCC",
+            "to": "3v3"
+          },
+          {
+            "part": "BME280 GND",
+            "to": "gnd"
+          },
+          {
+            "part": "BME280 SDA",
+            "to": {
+              "gpio": 4
+            }
+          },
+          {
+            "part": "BME280 SCL",
+            "to": {
+              "gpio": 5
+            }
+          }
+        ],
+        "uno": [
+          {
+            "part": "BME280 VCC",
+            "to": "5v"
+          },
+          {
+            "part": "BME280 GND",
+            "to": "gnd"
+          },
+          {
+            "part": "BME280 SDA",
+            "to": {
+              "gpio": 18
+            }
+          },
+          {
+            "part": "BME280 SCL",
+            "to": {
+              "gpio": 19
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "ds18b20",
+      "title": "Waterproof temperature with a DS18B20",
+      "summary": "Prints the temperature from a waterproof DS18B20 probe.",
+      "about": "Reads a DS18B20 probe once a second over its single data wire. It shows the 1-Wire bus, where several probes can share the one wire and pull-up resistor. Read more probes with getTempCByIndex(1), (2) and so on.",
+      "category": "Sensors",
+      "parts": [
+        "A DS18B20 waterproof probe",
+        "A 4.7k resistor"
+      ],
+      "libraries": [
+        {
+          "name": "OneWire",
+          "version": "2.3.8"
+        },
+        {
+          "name": "DallasTemperature",
+          "version": "4.0.6"
+        }
+      ],
+      "boards": [
+        "esp32",
+        "esp8266",
+        "pico_w",
+        "uno"
+      ],
+      "wifi": false,
+      "file": "ds18b20/ds18b20.ino",
+      "wiring": {
+        "esp32": [
+          {
+            "part": "DS18B20 red (VCC), and one end of the 4.7k resistor",
+            "to": "3v3"
+          },
+          {
+            "part": "DS18B20 yellow (data), and the other end of the 4.7k resistor",
+            "to": {
+              "gpio": 27
+            }
+          },
+          {
+            "part": "DS18B20 black (GND)",
+            "to": "gnd"
+          }
+        ],
+        "esp8266": [
+          {
+            "part": "DS18B20 red (VCC), and one end of the 4.7k resistor",
+            "to": "3v3"
+          },
+          {
+            "part": "DS18B20 yellow (data), and the other end of the 4.7k resistor",
+            "to": {
+              "gpio": 14
+            }
+          },
+          {
+            "part": "DS18B20 black (GND)",
+            "to": "gnd"
+          }
+        ],
+        "pico_w": [
+          {
+            "part": "DS18B20 red (VCC), and one end of the 4.7k resistor",
+            "to": "3v3"
+          },
+          {
+            "part": "DS18B20 yellow (data), and the other end of the 4.7k resistor",
+            "to": {
+              "gpio": 15
+            }
+          },
+          {
+            "part": "DS18B20 black (GND)",
+            "to": "gnd"
+          }
+        ],
+        "uno": [
+          {
+            "part": "DS18B20 red (VCC), and one end of the 4.7k resistor",
+            "to": "5v"
+          },
+          {
+            "part": "DS18B20 yellow (data), and the other end of the 4.7k resistor",
+            "to": {
+              "gpio": 2
+            }
+          },
+          {
+            "part": "DS18B20 black (GND)",
+            "to": "gnd"
+          }
+        ]
+      }
+    },
+    {
+      "id": "relay",
+      "title": "Switch a relay",
+      "summary": "Switches a relay on and off every five seconds or on command.",
+      "about": "Drives the IN pin of a relay module, which switches a separate circuit such as a lamp. It shows active low outputs, which many relay modules use, and taking commands from the serial monitor. Test with a low voltage load first, as mains wiring is dangerous, and on a 3.3 V board use a 3.3 V module if a 5 V one does not switch reliably.",
+      "category": "Outputs",
+      "parts": [
+        "A 1 channel 5 V relay module (or a solid state relay)"
+      ],
+      "libraries": [],
+      "boards": [
+        "esp32",
+        "esp8266",
+        "pico_w",
+        "uno"
+      ],
+      "wifi": false,
+      "file": "relay/relay.ino",
+      "wiring": {
+        "esp32": [
+          {
+            "part": "Relay VCC",
+            "to": "5v"
+          },
+          {
+            "part": "Relay IN",
+            "to": {
+              "gpio": 27
+            }
+          },
+          {
+            "part": "Relay GND",
+            "to": "gnd"
+          }
+        ],
+        "esp8266": [
+          {
+            "part": "Relay VCC",
+            "to": "5v"
+          },
+          {
+            "part": "Relay IN",
+            "to": {
+              "gpio": 14
+            }
+          },
+          {
+            "part": "Relay GND",
+            "to": "gnd"
+          }
+        ],
+        "pico_w": [
+          {
+            "part": "Relay VCC",
+            "to": "5v"
+          },
+          {
+            "part": "Relay IN",
+            "to": {
+              "gpio": 15
+            }
+          },
+          {
+            "part": "Relay GND",
+            "to": "gnd"
+          }
+        ],
+        "uno": [
+          {
+            "part": "Relay VCC",
+            "to": "5v"
+          },
+          {
+            "part": "Relay IN",
+            "to": {
+              "gpio": 2
+            }
+          },
+          {
+            "part": "Relay GND",
+            "to": "gnd"
+          }
+        ]
+      }
+    },
+    {
+      "id": "ir_send",
+      "title": "Send IR remote codes",
+      "summary": "Sends an IR remote control code every five seconds.",
+      "about": "Flashes an IR LED at 38 kHz in the pattern of a remote control button, through a transistor that gives the LED enough current. The IR LED's short leg goes to the transistor's collector. Swap in the address and command the IR receive sample prints to control your own TV or air conditioner.",
+      "category": "Outputs",
+      "parts": [
+        "An IR LED (940 nm)",
+        "A 2N2222 NPN transistor",
+        "A 1k resistor",
+        "A 100 ohm resistor"
+      ],
+      "libraries": [
+        {
+          "name": "IRremoteESP8266",
+          "version": "2.9.0",
+          "boards": [
+            "esp32",
+            "esp8266"
+          ]
+        },
+        {
+          "name": "IRremote",
+          "version": "4.7.1",
+          "boards": [
+            "pico_w",
+            "uno"
+          ]
+        }
+      ],
+      "boards": [
+        "esp32",
+        "esp8266",
+        "pico_w",
+        "uno"
+      ],
+      "wifi": false,
+      "file": "ir_send/ir_send.ino",
+      "wiring": {
+        "esp32": [
+          {
+            "part": "Transistor base, through the 1k resistor",
+            "to": {
+              "gpio": 27
+            }
+          },
+          {
+            "part": "Transistor emitter",
+            "to": "gnd"
+          },
+          {
+            "part": "IR LED long leg, through the 100 ohm resistor",
+            "to": "5v"
+          }
+        ],
+        "esp8266": [
+          {
+            "part": "Transistor base, through the 1k resistor",
+            "to": {
+              "gpio": 14
+            }
+          },
+          {
+            "part": "Transistor emitter",
+            "to": "gnd"
+          },
+          {
+            "part": "IR LED long leg, through the 100 ohm resistor",
+            "to": "5v"
+          }
+        ],
+        "pico_w": [
+          {
+            "part": "Transistor base, through the 1k resistor",
+            "to": {
+              "gpio": 15
+            }
+          },
+          {
+            "part": "Transistor emitter",
+            "to": "gnd"
+          },
+          {
+            "part": "IR LED long leg, through the 100 ohm resistor",
+            "to": "5v"
+          }
+        ],
+        "uno": [
+          {
+            "part": "Transistor base, through the 1k resistor",
+            "to": {
+              "gpio": 3
+            }
+          },
+          {
+            "part": "Transistor emitter",
+            "to": "gnd"
+          },
+          {
+            "part": "IR LED long leg, through the 100 ohm resistor",
+            "to": "5v"
+          }
+        ]
+      }
+    },
+    {
+      "id": "ir_receive",
+      "title": "Receive and learn IR codes",
+      "summary": "Prints the code of each remote control button you press.",
+      "about": "Decodes the signal from an IR receiver and prints the protocol, address and command of each button. It shows how one sensor pin can carry a whole message. Note the codes of the buttons you want and send them with the IR send sample.",
+      "category": "Sensors",
+      "parts": [
+        "A TSOP38238 or VS1838B IR receiver"
+      ],
+      "libraries": [
+        {
+          "name": "IRremoteESP8266",
+          "version": "2.9.0",
+          "boards": [
+            "esp32",
+            "esp8266"
+          ]
+        },
+        {
+          "name": "IRremote",
+          "version": "4.7.1",
+          "boards": [
+            "pico_w",
+            "uno"
+          ]
+        }
+      ],
+      "boards": [
+        "esp32",
+        "esp8266",
+        "pico_w",
+        "uno"
+      ],
+      "wifi": false,
+      "file": "ir_receive/ir_receive.ino",
+      "wiring": {
+        "esp32": [
+          {
+            "part": "Receiver OUT",
+            "to": {
+              "gpio": 27
+            }
+          },
+          {
+            "part": "Receiver GND",
+            "to": "gnd"
+          },
+          {
+            "part": "Receiver VCC",
+            "to": "3v3"
+          }
+        ],
+        "esp8266": [
+          {
+            "part": "Receiver OUT",
+            "to": {
+              "gpio": 14
+            }
+          },
+          {
+            "part": "Receiver GND",
+            "to": "gnd"
+          },
+          {
+            "part": "Receiver VCC",
+            "to": "3v3"
+          }
+        ],
+        "pico_w": [
+          {
+            "part": "Receiver OUT",
+            "to": {
+              "gpio": 15
+            }
+          },
+          {
+            "part": "Receiver GND",
+            "to": "gnd"
+          },
+          {
+            "part": "Receiver VCC",
+            "to": "3v3"
+          }
+        ],
+        "uno": [
+          {
+            "part": "Receiver OUT",
+            "to": {
+              "gpio": 2
+            }
+          },
+          {
+            "part": "Receiver GND",
+            "to": "gnd"
+          },
+          {
+            "part": "Receiver VCC",
+            "to": "5v"
+          }
+        ]
+      }
+    },
+    {
+      "id": "rf433",
+      "title": "433 MHz send and receive",
+      "summary": "Sends a 433 MHz code and prints every code it hears.",
+      "about": "Sends a code on a cheap 433 MHz transmitter and prints the codes a receiver picks up, such as those from remote sockets and door contacts. It shows interrupt driven input, as the receiver pin must be timed on every edge. A 17 cm wire on each module's antenna pad gives far more range.",
+      "category": "Wireless",
+      "parts": [
+        "An FS1000A 433 MHz transmitter",
+        "An RXB6 433 MHz receiver",
+        "Two 17 cm wires for antennas"
+      ],
+      "libraries": [
+        {
+          "name": "rc-switch",
+          "version": "2.6.4"
+        }
+      ],
+      "boards": [
+        "esp32",
+        "esp8266",
+        "pico_w",
+        "uno"
+      ],
+      "wifi": false,
+      "file": "rf433/rf433.ino",
+      "wiring": {
+        "esp32": [
+          {
+            "part": "Transmitter DATA",
+            "to": {
+              "gpio": 27
+            }
+          },
+          {
+            "part": "Transmitter VCC",
+            "to": "5v"
+          },
+          {
+            "part": "Transmitter GND",
+            "to": "gnd"
+          },
+          {
+            "part": "Receiver DATA",
+            "to": {
+              "gpio": 26
+            }
+          },
+          {
+            "part": "Receiver VCC",
+            "to": "3v3"
+          },
+          {
+            "part": "Receiver GND",
+            "to": "gnd"
+          }
+        ],
+        "esp8266": [
+          {
+            "part": "Transmitter DATA",
+            "to": {
+              "gpio": 12
+            }
+          },
+          {
+            "part": "Transmitter VCC",
+            "to": "5v"
+          },
+          {
+            "part": "Transmitter GND",
+            "to": "gnd"
+          },
+          {
+            "part": "Receiver DATA",
+            "to": {
+              "gpio": 14
+            }
+          },
+          {
+            "part": "Receiver VCC",
+            "to": "3v3"
+          },
+          {
+            "part": "Receiver GND",
+            "to": "gnd"
+          }
+        ],
+        "pico_w": [
+          {
+            "part": "Transmitter DATA",
+            "to": {
+              "gpio": 14
+            }
+          },
+          {
+            "part": "Transmitter VCC",
+            "to": "5v"
+          },
+          {
+            "part": "Transmitter GND",
+            "to": "gnd"
+          },
+          {
+            "part": "Receiver DATA",
+            "to": {
+              "gpio": 15
+            }
+          },
+          {
+            "part": "Receiver VCC",
+            "to": "3v3"
+          },
+          {
+            "part": "Receiver GND",
+            "to": "gnd"
+          }
+        ],
+        "uno": [
+          {
+            "part": "Transmitter DATA",
+            "to": {
+              "gpio": 4
+            }
+          },
+          {
+            "part": "Transmitter VCC",
+            "to": "5v"
+          },
+          {
+            "part": "Transmitter GND",
+            "to": "gnd"
+          },
+          {
+            "part": "Receiver DATA",
+            "to": {
+              "gpio": 2
+            }
+          },
+          {
+            "part": "Receiver VCC",
+            "to": "5v"
+          },
+          {
+            "part": "Receiver GND",
+            "to": "gnd"
+          }
+        ]
+      }
+    },
+    {
+      "id": "oled_ssd1306",
+      "title": "Show text on an OLED screen",
+      "summary": "Shows a title and a seconds counter on a small OLED screen.",
+      "about": "Draws text on a 128x64 SSD1306 OLED over I2C. It shows how the library draws into memory and sends the finished frame in one go. Try drawing lines and shapes with the drawLine and drawRect calls.",
+      "category": "Displays",
+      "parts": [
+        "A 128x64 SSD1306 I2C OLED"
+      ],
+      "libraries": [
+        {
+          "name": "Adafruit SSD1306",
+          "version": "2.5.18"
+        },
+        {
+          "name": "Adafruit GFX Library",
+          "version": "2.0.0"
+        },
+        {
+          "name": "Adafruit BusIO",
+          "version": "1.17.4"
+        }
+      ],
+      "boards": [
+        "esp32",
+        "esp8266",
+        "pico_w",
+        "uno"
+      ],
+      "wifi": false,
+      "file": "oled_ssd1306/oled_ssd1306.ino",
+      "wiring": {
+        "esp32": [
+          {
+            "part": "OLED VCC",
+            "to": "3v3"
+          },
+          {
+            "part": "OLED GND",
+            "to": "gnd"
+          },
+          {
+            "part": "OLED SDA",
+            "to": {
+              "gpio": 21
+            }
+          },
+          {
+            "part": "OLED SCL",
+            "to": {
+              "gpio": 22
+            }
+          }
+        ],
+        "esp8266": [
+          {
+            "part": "OLED VCC",
+            "to": "3v3"
+          },
+          {
+            "part": "OLED GND",
+            "to": "gnd"
+          },
+          {
+            "part": "OLED SDA",
+            "to": {
+              "gpio": 4
+            }
+          },
+          {
+            "part": "OLED SCL",
+            "to": {
+              "gpio": 5
+            }
+          }
+        ],
+        "pico_w": [
+          {
+            "part": "OLED VCC",
+            "to": "3v3"
+          },
+          {
+            "part": "OLED GND",
+            "to": "gnd"
+          },
+          {
+            "part": "OLED SDA",
+            "to": {
+              "gpio": 4
+            }
+          },
+          {
+            "part": "OLED SCL",
+            "to": {
+              "gpio": 5
+            }
+          }
+        ],
+        "uno": [
+          {
+            "part": "OLED VCC",
+            "to": "5v"
+          },
+          {
+            "part": "OLED GND",
+            "to": "gnd"
+          },
+          {
+            "part": "OLED SDA",
+            "to": {
+              "gpio": 18
+            }
+          },
+          {
+            "part": "OLED SCL",
+            "to": {
+              "gpio": 19
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "lcd_i2c",
+      "title": "Write on a 16x2 LCD",
+      "summary": "Writes a greeting and a seconds counter on a 16x2 LCD.",
+      "about": "Writes two lines of text on a character LCD through its I2C backpack. It shows the cursor and print calls, and how a level shifter joins 5 V and 3.3 V parts on one bus. If the screen lights up with no text, turn the trimmer on the backpack to set the contrast.",
+      "category": "Displays",
+      "parts": [
+        "A 16x2 LCD with a PCF8574 I2C backpack",
+        "An I2C level shifter (for the 3.3 V boards)"
+      ],
+      "libraries": [
+        {
+          "name": "LiquidCrystal I2C",
+          "version": "1.1.2"
+        }
+      ],
+      "boards": [
+        "esp32",
+        "esp8266",
+        "pico_w",
+        "uno"
+      ],
+      "wifi": false,
+      "file": "lcd_i2c/lcd_i2c.ino",
+      "wiring": {
+        "esp32": [
+          {
+            "part": "LCD VCC",
+            "to": "5v"
+          },
+          {
+            "part": "LCD GND",
+            "to": "gnd"
+          },
+          {
+            "part": "Level shifter LV",
+            "to": "3v3"
+          },
+          {
+            "part": "Level shifter HV",
+            "to": "5v"
+          },
+          {
+            "part": "Level shifter GND",
+            "to": "gnd"
+          },
+          {
+            "part": "LCD SDA, through the level shifter",
+            "to": {
+              "gpio": 21
+            }
+          },
+          {
+            "part": "LCD SCL, through the level shifter",
+            "to": {
+              "gpio": 22
+            }
+          }
+        ],
+        "esp8266": [
+          {
+            "part": "LCD VCC",
+            "to": "5v"
+          },
+          {
+            "part": "LCD GND",
+            "to": "gnd"
+          },
+          {
+            "part": "Level shifter LV",
+            "to": "3v3"
+          },
+          {
+            "part": "Level shifter HV",
+            "to": "5v"
+          },
+          {
+            "part": "Level shifter GND",
+            "to": "gnd"
+          },
+          {
+            "part": "LCD SDA, through the level shifter",
+            "to": {
+              "gpio": 4
+            }
+          },
+          {
+            "part": "LCD SCL, through the level shifter",
+            "to": {
+              "gpio": 5
+            }
+          }
+        ],
+        "pico_w": [
+          {
+            "part": "LCD VCC",
+            "to": "5v"
+          },
+          {
+            "part": "LCD GND",
+            "to": "gnd"
+          },
+          {
+            "part": "Level shifter LV",
+            "to": "3v3"
+          },
+          {
+            "part": "Level shifter HV",
+            "to": "5v"
+          },
+          {
+            "part": "Level shifter GND",
+            "to": "gnd"
+          },
+          {
+            "part": "LCD SDA, through the level shifter",
+            "to": {
+              "gpio": 4
+            }
+          },
+          {
+            "part": "LCD SCL, through the level shifter",
+            "to": {
+              "gpio": 5
+            }
+          }
+        ],
+        "uno": [
+          {
+            "part": "LCD VCC",
+            "to": "5v"
+          },
+          {
+            "part": "LCD GND",
+            "to": "gnd"
+          },
+          {
+            "part": "LCD SDA",
+            "to": {
+              "gpio": 18
+            }
+          },
+          {
+            "part": "LCD SCL",
+            "to": {
+              "gpio": 19
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "neopixel",
+      "title": "Rainbow on a NeoPixel strip",
+      "summary": "Runs a moving rainbow along a strip of WS2812B LEDs.",
+      "about": "Sets the colour of each LED on a WS2812B strip from one data pin and moves a rainbow along it. It shows colour as hue, and why a long strip needs its own 5 V supply. For more than a few LEDs, power the strip from a supply sized at 60 mA per LED and join its ground to the board's.",
+      "category": "Outputs",
+      "parts": [
+        "A WS2812B LED strip (8 LEDs)",
+        "A 330 ohm resistor",
+        "A 1000 uF capacitor",
+        "A 5 V supply sized for the strip",
+        "A 74AHCT125 level shifter (for the 3.3 V boards)"
+      ],
+      "libraries": [
+        {
+          "name": "Adafruit NeoPixel",
+          "version": "1.15.6"
+        }
+      ],
+      "boards": [
+        "esp32",
+        "esp8266",
+        "pico_w",
+        "uno"
+      ],
+      "wifi": false,
+      "file": "neopixel/neopixel.ino",
+      "wiring": {
+        "esp32": [
+          {
+            "part": "Level shifter 1A (its 1Y goes through the 330 ohm resistor to the strip's DIN)",
+            "to": {
+              "gpio": 27
+            }
+          },
+          {
+            "part": "Level shifter VCC",
+            "to": "5v"
+          },
+          {
+            "part": "Level shifter GND and 1OE",
+            "to": "gnd"
+          },
+          {
+            "part": "Strip 5V, and the capacitor's + leg",
+            "to": "5v"
+          },
+          {
+            "part": "Strip GND, and the capacitor's - leg",
+            "to": "gnd"
+          }
+        ],
+        "esp8266": [
+          {
+            "part": "Level shifter 1A (its 1Y goes through the 330 ohm resistor to the strip's DIN)",
+            "to": {
+              "gpio": 14
+            }
+          },
+          {
+            "part": "Level shifter VCC",
+            "to": "5v"
+          },
+          {
+            "part": "Level shifter GND and 1OE",
+            "to": "gnd"
+          },
+          {
+            "part": "Strip 5V, and the capacitor's + leg",
+            "to": "5v"
+          },
+          {
+            "part": "Strip GND, and the capacitor's - leg",
+            "to": "gnd"
+          }
+        ],
+        "pico_w": [
+          {
+            "part": "Level shifter 1A (its 1Y goes through the 330 ohm resistor to the strip's DIN)",
+            "to": {
+              "gpio": 15
+            }
+          },
+          {
+            "part": "Level shifter VCC",
+            "to": "5v"
+          },
+          {
+            "part": "Level shifter GND and 1OE",
+            "to": "gnd"
+          },
+          {
+            "part": "Strip 5V, and the capacitor's + leg",
+            "to": "5v"
+          },
+          {
+            "part": "Strip GND, and the capacitor's - leg",
+            "to": "gnd"
+          }
+        ],
+        "uno": [
+          {
+            "part": "Strip DIN, through the 330 ohm resistor",
+            "to": {
+              "gpio": 6
+            }
+          },
+          {
+            "part": "Strip 5V, and the capacitor's + leg",
+            "to": "5v"
+          },
+          {
+            "part": "Strip GND, and the capacitor's - leg",
+            "to": "gnd"
+          }
+        ]
+      }
+    },
+    {
+      "id": "servo_sweep",
+      "title": "Sweep a servo",
+      "summary": "Sweeps a hobby servo from 0 to 180 degrees and back.",
+      "about": "Moves a servo one degree at a time across its range. It shows how a servo's angle follows the width of a pulse. One SG90 runs from the board's 5 V pin. Give bigger or several servos their own 5 V supply with its ground joined to the board's.",
+      "category": "Outputs",
+      "parts": [
+        "An SG90 servo",
+        "A 5 V supply for bigger servos"
+      ],
+      "libraries": [
+        {
+          "name": "Servo",
+          "version": "1.3.0",
+          "boards": [
+            "uno"
+          ]
+        },
+        {
+          "name": "ESP32Servo",
+          "version": "3.2.1",
+          "boards": [
+            "esp32"
+          ]
+        }
+      ],
+      "boards": [
+        "esp32",
+        "esp8266",
+        "pico_w",
+        "uno"
+      ],
+      "wifi": false,
+      "file": "servo_sweep/servo_sweep.ino",
+      "wiring": {
+        "esp32": [
+          {
+            "part": "Servo red (power)",
+            "to": "5v"
+          },
+          {
+            "part": "Servo brown (GND)",
+            "to": "gnd"
+          },
+          {
+            "part": "Servo orange (signal)",
+            "to": {
+              "gpio": 27
+            }
+          }
+        ],
+        "esp8266": [
+          {
+            "part": "Servo red (power)",
+            "to": "5v"
+          },
+          {
+            "part": "Servo brown (GND)",
+            "to": "gnd"
+          },
+          {
+            "part": "Servo orange (signal)",
+            "to": {
+              "gpio": 14
+            }
+          }
+        ],
+        "pico_w": [
+          {
+            "part": "Servo red (power)",
+            "to": "5v"
+          },
+          {
+            "part": "Servo brown (GND)",
+            "to": "gnd"
+          },
+          {
+            "part": "Servo orange (signal)",
+            "to": {
+              "gpio": 15
+            }
+          }
+        ],
+        "uno": [
+          {
+            "part": "Servo red (power)",
+            "to": "5v"
+          },
+          {
+            "part": "Servo brown (GND)",
+            "to": "gnd"
+          },
+          {
+            "part": "Servo orange (signal)",
+            "to": {
+              "gpio": 5
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "ultrasonic",
+      "title": "Measure distance and tank level",
+      "summary": "Measures distance with an HC-SR04 and turns it into a tank level.",
+      "about": "Times an ultrasonic echo to measure the distance to the nearest surface, and with the sensor over a tank, how full it is. It shows timing a pulse with pulseIn, and a divider that makes a 5 V signal safe for a 3.3 V pin. Set EMPTY_CM and FULL_CM to your tank.",
+      "category": "Sensors",
+      "parts": [
+        "An HC-SR04 ultrasonic sensor",
+        "A 1k and a 2k resistor (for the 3.3 V boards)"
+      ],
+      "libraries": [],
+      "boards": [
+        "esp32",
+        "esp8266",
+        "pico_w",
+        "uno"
+      ],
+      "wifi": false,
+      "file": "ultrasonic/ultrasonic.ino",
+      "wiring": {
+        "esp32": [
+          {
+            "part": "HC-SR04 VCC",
+            "to": "5v"
+          },
+          {
+            "part": "HC-SR04 TRIG",
+            "to": {
+              "gpio": 27
+            }
+          },
+          {
+            "part": "HC-SR04 ECHO, through the 1k resistor",
+            "to": {
+              "gpio": 26
+            }
+          },
+          {
+            "part": "The 2k resistor, from that same pin",
+            "to": "gnd"
+          },
+          {
+            "part": "HC-SR04 GND",
+            "to": "gnd"
+          }
+        ],
+        "esp8266": [
+          {
+            "part": "HC-SR04 VCC",
+            "to": "5v"
+          },
+          {
+            "part": "HC-SR04 TRIG",
+            "to": {
+              "gpio": 14
+            }
+          },
+          {
+            "part": "HC-SR04 ECHO, through the 1k resistor",
+            "to": {
+              "gpio": 12
+            }
+          },
+          {
+            "part": "The 2k resistor, from that same pin",
+            "to": "gnd"
+          },
+          {
+            "part": "HC-SR04 GND",
+            "to": "gnd"
+          }
+        ],
+        "pico_w": [
+          {
+            "part": "HC-SR04 VCC",
+            "to": "5v"
+          },
+          {
+            "part": "HC-SR04 TRIG",
+            "to": {
+              "gpio": 15
+            }
+          },
+          {
+            "part": "HC-SR04 ECHO, through the 1k resistor",
+            "to": {
+              "gpio": 14
+            }
+          },
+          {
+            "part": "The 2k resistor, from that same pin",
+            "to": "gnd"
+          },
+          {
+            "part": "HC-SR04 GND",
+            "to": "gnd"
+          }
+        ],
+        "uno": [
+          {
+            "part": "HC-SR04 VCC",
+            "to": "5v"
+          },
+          {
+            "part": "HC-SR04 TRIG",
+            "to": {
+              "gpio": 2
+            }
+          },
+          {
+            "part": "HC-SR04 ECHO",
+            "to": {
+              "gpio": 4
+            }
+          },
+          {
+            "part": "HC-SR04 GND",
+            "to": "gnd"
+          }
+        ]
+      }
+    },
+    {
+      "id": "ldr_light",
+      "title": "Light level with an LDR",
+      "summary": "Prints how bright it is, from a light dependent resistor.",
+      "about": "Reads a light dependent resistor in a voltage divider on an analog pin. It shows analog input and how a resistance turns into a voltage. Use the light value to switch a lamp on at dusk.",
+      "category": "Sensors",
+      "parts": [
+        "An LDR (light dependent resistor)",
+        "A 10k resistor"
+      ],
+      "libraries": [],
+      "boards": [
+        "esp32",
+        "esp8266",
+        "pico_w",
+        "uno"
+      ],
+      "wifi": false,
+      "file": "ldr_light/ldr_light.ino",
+      "wiring": {
+        "esp32": [
+          {
+            "part": "LDR, one leg",
+            "to": "3v3"
+          },
+          {
+            "part": "LDR, other leg, and one end of the 10k resistor",
+            "to": {
+              "gpio": 34
+            }
+          },
+          {
+            "part": "Other end of the 10k resistor",
+            "to": "gnd"
+          }
+        ],
+        "esp8266": [
+          {
+            "part": "LDR, one leg",
+            "to": "3v3"
+          },
+          {
+            "part": "LDR, other leg, and one end of the 10k resistor",
+            "to": {
+              "gpio": 17
+            }
+          },
+          {
+            "part": "Other end of the 10k resistor",
+            "to": "gnd"
+          }
+        ],
+        "pico_w": [
+          {
+            "part": "LDR, one leg",
+            "to": "3v3"
+          },
+          {
+            "part": "LDR, other leg, and one end of the 10k resistor",
+            "to": {
+              "gpio": 26
+            }
+          },
+          {
+            "part": "Other end of the 10k resistor",
+            "to": "gnd"
+          }
+        ],
+        "uno": [
+          {
+            "part": "LDR, one leg",
+            "to": "5v"
+          },
+          {
+            "part": "LDR, other leg, and one end of the 10k resistor",
+            "to": {
+              "gpio": 14
+            }
+          },
+          {
+            "part": "Other end of the 10k resistor",
+            "to": "gnd"
+          }
+        ]
+      }
+    },
+    {
+      "id": "soil_moisture",
+      "title": "Soil moisture",
+      "summary": "Prints how wet the soil is, from a capacitive moisture sensor.",
+      "about": "Reads a capacitive soil moisture sensor and turns the reading into a percentage. It shows how to calibrate a sensor between two known points. Set DRY_RAW and WET_RAW from the readings in dry air and in water.",
+      "category": "Sensors",
+      "parts": [
+        "A capacitive soil moisture sensor v1.2"
+      ],
+      "libraries": [],
+      "boards": [
+        "esp32",
+        "esp8266",
+        "pico_w",
+        "uno"
+      ],
+      "wifi": false,
+      "file": "soil_moisture/soil_moisture.ino",
+      "wiring": {
+        "esp32": [
+          {
+            "part": "Sensor VCC",
+            "to": "3v3"
+          },
+          {
+            "part": "Sensor GND",
+            "to": "gnd"
+          },
+          {
+            "part": "Sensor AOUT",
+            "to": {
+              "gpio": 34
+            }
+          }
+        ],
+        "esp8266": [
+          {
+            "part": "Sensor VCC",
+            "to": "3v3"
+          },
+          {
+            "part": "Sensor GND",
+            "to": "gnd"
+          },
+          {
+            "part": "Sensor AOUT",
+            "to": {
+              "gpio": 17
+            }
+          }
+        ],
+        "pico_w": [
+          {
+            "part": "Sensor VCC",
+            "to": "3v3"
+          },
+          {
+            "part": "Sensor GND",
+            "to": "gnd"
+          },
+          {
+            "part": "Sensor AOUT",
+            "to": {
+              "gpio": 26
+            }
+          }
+        ],
+        "uno": [
+          {
+            "part": "Sensor VCC",
+            "to": "5v"
+          },
+          {
+            "part": "Sensor GND",
+            "to": "gnd"
+          },
+          {
+            "part": "Sensor AOUT",
+            "to": {
+              "gpio": 14
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "gas_sensor",
+      "title": "Gas and smoke with an MQ sensor",
+      "summary": "Reads an MQ-2 or MQ-135 gas sensor and warns on a high level.",
+      "about": "Reads the analog output of an MQ gas sensor after its heater warms up, and warns when it passes a limit. It shows warm-up time and a divider that brings a 5 V output down for a 3.3 V pin. An MQ-2 reacts to smoke and flammable gas, an MQ-135 to air quality. Set ALARM_RAW above your clean air reading.",
+      "category": "Sensors",
+      "parts": [
+        "An MQ-2 or MQ-135 gas sensor module",
+        "A 10k and a 20k resistor (for the 3.3 V boards)"
+      ],
+      "libraries": [],
+      "boards": [
+        "esp32",
+        "esp8266",
+        "pico_w",
+        "uno"
+      ],
+      "wifi": false,
+      "file": "gas_sensor/gas_sensor.ino",
+      "wiring": {
+        "esp32": [
+          {
+            "part": "MQ VCC",
+            "to": "5v"
+          },
+          {
+            "part": "MQ GND",
+            "to": "gnd"
+          },
+          {
+            "part": "MQ AO, through the 10k resistor",
+            "to": {
+              "gpio": 34
+            }
+          },
+          {
+            "part": "The 20k resistor, from that same pin",
+            "to": "gnd"
+          }
+        ],
+        "esp8266": [
+          {
+            "part": "MQ VCC",
+            "to": "5v"
+          },
+          {
+            "part": "MQ GND",
+            "to": "gnd"
+          },
+          {
+            "part": "MQ AO, through the 10k resistor",
+            "to": {
+              "gpio": 17
+            }
+          },
+          {
+            "part": "The 20k resistor, from that same pin",
+            "to": "gnd"
+          }
+        ],
+        "pico_w": [
+          {
+            "part": "MQ VCC",
+            "to": "5v"
+          },
+          {
+            "part": "MQ GND",
+            "to": "gnd"
+          },
+          {
+            "part": "MQ AO, through the 10k resistor",
+            "to": {
+              "gpio": 26
+            }
+          },
+          {
+            "part": "The 20k resistor, from that same pin",
+            "to": "gnd"
+          }
+        ],
+        "uno": [
+          {
+            "part": "MQ VCC",
+            "to": "5v"
+          },
+          {
+            "part": "MQ GND",
+            "to": "gnd"
+          },
+          {
+            "part": "MQ AO",
+            "to": {
+              "gpio": 14
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "rotary_encoder",
+      "title": "Rotary encoder dimmer",
+      "summary": "Dims an LED with a rotary encoder knob, press to switch off.",
+      "about": "Counts the clicks of a KY-040 rotary encoder to set an LED's brightness, and toggles it with the knob's push switch. It shows quadrature signals and PWM brightness. Change MAX_LEVEL for finer or coarser steps.",
+      "category": "Basics",
+      "parts": [
+        "A KY-040 rotary encoder",
+        "An LED",
+        "A 220 ohm resistor"
+      ],
+      "libraries": [
+        {
+          "name": "ESP32Encoder",
+          "version": "5.0.0",
+          "boards": [
+            "esp32"
+          ]
+        },
+        {
+          "name": "Encoder",
+          "version": "1.4.4",
+          "boards": [
+            "esp8266",
+            "uno"
+          ]
+        }
+      ],
+      "boards": [
+        "esp32",
+        "esp8266",
+        "pico_w",
+        "uno"
+      ],
+      "wifi": false,
+      "file": "rotary_encoder/rotary_encoder.ino",
+      "wiring": {
+        "esp32": [
+          {
+            "part": "Encoder + (VCC)",
+            "to": "3v3"
+          },
+          {
+            "part": "Encoder GND",
+            "to": "gnd"
+          },
+          {
+            "part": "Encoder CLK",
+            "to": {
+              "gpio": 27
+            }
+          },
+          {
+            "part": "Encoder DT",
+            "to": {
+              "gpio": 26
+            }
+          },
+          {
+            "part": "Encoder SW",
+            "to": {
+              "gpio": 25
+            }
+          },
+          {
+            "part": "LED long leg, through the 220 ohm resistor",
+            "to": {
+              "gpio": 33
+            }
+          },
+          {
+            "part": "LED short leg",
+            "to": "gnd"
+          }
+        ],
+        "esp8266": [
+          {
+            "part": "Encoder + (VCC)",
+            "to": "3v3"
+          },
+          {
+            "part": "Encoder GND",
+            "to": "gnd"
+          },
+          {
+            "part": "Encoder CLK",
+            "to": {
+              "gpio": 14
+            }
+          },
+          {
+            "part": "Encoder DT",
+            "to": {
+              "gpio": 12
+            }
+          },
+          {
+            "part": "Encoder SW",
+            "to": {
+              "gpio": 13
+            }
+          },
+          {
+            "part": "LED long leg, through the 220 ohm resistor",
+            "to": {
+              "gpio": 5
+            }
+          },
+          {
+            "part": "LED short leg",
+            "to": "gnd"
+          }
+        ],
+        "pico_w": [
+          {
+            "part": "Encoder + (VCC)",
+            "to": "3v3"
+          },
+          {
+            "part": "Encoder GND",
+            "to": "gnd"
+          },
+          {
+            "part": "Encoder CLK",
+            "to": {
+              "gpio": 15
+            }
+          },
+          {
+            "part": "Encoder DT",
+            "to": {
+              "gpio": 14
+            }
+          },
+          {
+            "part": "Encoder SW",
+            "to": {
+              "gpio": 13
+            }
+          },
+          {
+            "part": "LED long leg, through the 220 ohm resistor",
+            "to": {
+              "gpio": 12
+            }
+          },
+          {
+            "part": "LED short leg",
+            "to": "gnd"
+          }
+        ],
+        "uno": [
+          {
+            "part": "Encoder + (VCC)",
+            "to": "5v"
+          },
+          {
+            "part": "Encoder GND",
+            "to": "gnd"
+          },
+          {
+            "part": "Encoder CLK",
+            "to": {
+              "gpio": 2
+            }
+          },
+          {
+            "part": "Encoder DT",
+            "to": {
+              "gpio": 3
+            }
+          },
+          {
+            "part": "Encoder SW",
+            "to": {
+              "gpio": 4
+            }
+          },
+          {
+            "part": "LED long leg, through the 220 ohm resistor",
+            "to": {
+              "gpio": 5
+            }
+          },
+          {
+            "part": "LED short leg",
+            "to": "gnd"
+          }
+        ]
+      }
+    },
+    {
+      "id": "buzzer_melody",
+      "title": "Play a melody on a buzzer",
+      "summary": "Plays a short tune on a passive buzzer every few seconds.",
+      "about": "Plays a list of notes on a passive piezo buzzer with tone(). It shows how a pitch is a square wave at that frequency. Write your own tune in the MELODY and DURATIONS lists.",
+      "category": "Outputs",
+      "parts": [
+        "A passive piezo buzzer"
+      ],
+      "libraries": [],
+      "boards": [
+        "esp32",
+        "esp8266",
+        "pico_w",
+        "uno"
+      ],
+      "wifi": false,
+      "file": "buzzer_melody/buzzer_melody.ino",
+      "wiring": {
+        "esp32": [
+          {
+            "part": "Buzzer +",
+            "to": {
+              "gpio": 27
+            }
+          },
+          {
+            "part": "Buzzer -",
+            "to": "gnd"
+          }
+        ],
+        "esp8266": [
+          {
+            "part": "Buzzer +",
+            "to": {
+              "gpio": 14
+            }
+          },
+          {
+            "part": "Buzzer -",
+            "to": "gnd"
+          }
+        ],
+        "pico_w": [
+          {
+            "part": "Buzzer +",
+            "to": {
+              "gpio": 15
+            }
+          },
+          {
+            "part": "Buzzer -",
+            "to": "gnd"
+          }
+        ],
+        "uno": [
+          {
+            "part": "Buzzer +",
+            "to": {
+              "gpio": 2
+            }
+          },
+          {
+            "part": "Buzzer -",
+            "to": "gnd"
+          }
+        ]
+      }
+    },
+    {
+      "id": "wifi_portal",
+      "title": "Join Wi-Fi with a setup page",
+      "summary": "Joins Wi-Fi, or opens a setup network to pick one from a phone.",
+      "about": "On the ESP32 and ESP8266 the board opens its own setup network when it knows no network, and a page on a phone picks one and saves it. The Pico W joins the network named in the sketch. Change PORTAL_PASSWORD so only you can set the board up.",
+      "category": "Wireless",
+      "parts": [],
+      "libraries": [
+        {
+          "name": "WiFiManager",
+          "version": "2.0.17",
+          "boards": [
+            "esp32",
+            "esp8266"
+          ]
+        }
+      ],
+      "boards": [
+        "esp32",
+        "esp8266",
+        "pico_w"
+      ],
+      "wifi": true,
+      "file": "wifi_portal/wifi_portal.ino",
+      "wiring": {
+        "esp32": [],
+        "esp8266": [],
+        "pico_w": []
+      }
+    },
+    {
+      "id": "mqtt",
+      "title": "MQTT publish and subscribe",
+      "summary": "Publishes readings to an MQTT broker and takes commands back.",
+      "about": "Joins an MQTT broker on your network, publishes the Wi-Fi signal strength and switches an LED on messages from the broker. It shows how devices and dashboards trade messages through topics. Set MQTT_HOST to your broker and publish on or off to omniflow/sample/led/set.",
+      "category": "Wireless",
+      "parts": [
+        "An LED",
+        "A 220 ohm resistor"
+      ],
+      "libraries": [
+        {
+          "name": "PubSubClient",
+          "version": "2.8.0"
+        }
+      ],
+      "boards": [
+        "esp32",
+        "esp8266",
+        "pico_w"
+      ],
+      "wifi": true,
+      "file": "mqtt/mqtt.ino",
+      "wiring": {
+        "esp32": [
+          {
+            "part": "LED long leg, through the 220 ohm resistor",
+            "to": {
+              "gpio": 27
+            }
+          },
+          {
+            "part": "LED short leg",
+            "to": "gnd"
+          }
+        ],
+        "esp8266": [
+          {
+            "part": "LED long leg, through the 220 ohm resistor",
+            "to": {
+              "gpio": 14
+            }
+          },
+          {
+            "part": "LED short leg",
+            "to": "gnd"
+          }
+        ],
+        "pico_w": [
+          {
+            "part": "LED long leg, through the 220 ohm resistor",
+            "to": {
+              "gpio": 15
+            }
+          },
+          {
+            "part": "LED short leg",
+            "to": "gnd"
+          }
+        ]
+      }
+    },
+    {
+      "id": "http_server",
+      "title": "Web page and JSON endpoint",
+      "summary": "Serves a live status page and a JSON endpoint over Wi-Fi.",
+      "about": "Runs a small web server with a page that shows the board's uptime and Wi-Fi signal, and an endpoint that returns them as JSON. It shows how other programs on your network can read a board. Both addresses only read, so add a password before adding any that switch something.",
+      "category": "Wireless",
+      "parts": [],
+      "libraries": [],
+      "boards": [
+        "esp32",
+        "esp8266",
+        "pico_w"
+      ],
+      "wifi": true,
+      "file": "http_server/http_server.ino",
+      "wiring": {
+        "esp32": [],
+        "esp8266": [],
+        "pico_w": []
+      }
+    },
+    {
+      "id": "ota_update",
+      "title": "Update over Wi-Fi",
+      "summary": "Lets the board take new sketches over Wi-Fi after one USB upload.",
+      "about": "Listens for new firmware over the network, so a mounted board never needs its cable again. It shows the few lines any sketch needs to stay updatable, protected by a password. On the Pico W the sample sets a 1 MB flash filesystem, where the new sketch waits before it is installed.",
+      "category": "Wireless",
+      "parts": [],
+      "libraries": [],
+      "boards": [
+        "esp32",
+        "esp8266",
+        "pico_w"
+      ],
+      "fqbnOptions": {
+        "pico_w": "flash=2097152_1048576"
+      },
+      "wifi": true,
+      "file": "ota_update/ota_update.ino",
+      "wiring": {
+        "esp32": [],
+        "esp8266": [],
+        "pico_w": []
+      }
+    },
+    {
+      "id": "deep_sleep",
+      "title": "Battery sensor with deep sleep",
+      "summary": "Wakes once a minute, reads the battery, then sleeps again.",
+      "about": "Reads the battery voltage, prints it and sleeps for a minute, which is how a sensor lasts months on one cell. The battery's + also feeds the regulator's input, and on the Uno the regulator's 3.3 V goes to the 5V pin, below the voltage its 16 MHz clock is rated for. The Pico W is left out, as its sleep modes still draw far more than these.",
+      "category": "Power",
+      "parts": [
+        "An 18650 or LiFePO4 cell",
+        "A low quiescent 3.3 V regulator (HT7333 or MCP1700)",
+        "Two 100k resistors"
+      ],
+      "libraries": [
+        {
+          "name": "Low-Power",
+          "version": "1.81.0",
+          "boards": [
+            "uno"
+          ]
+        }
+      ],
+      "boards": [
+        "esp32",
+        "esp8266",
+        "uno"
+      ],
+      "wifi": false,
+      "file": "deep_sleep/deep_sleep.ino",
+      "wiring": {
+        "esp32": [
+          {
+            "part": "Regulator output (3.3 V)",
+            "to": "3v3"
+          },
+          {
+            "part": "Regulator GND and battery -",
+            "to": "gnd"
+          },
+          {
+            "part": "Battery +, through a 100k resistor",
+            "to": {
+              "gpio": 34
+            }
+          },
+          {
+            "part": "The second 100k resistor, from that same pin",
+            "to": "gnd"
+          }
+        ],
+        "esp8266": [
+          {
+            "part": "Regulator output (3.3 V)",
+            "to": "3v3"
+          },
+          {
+            "part": "Regulator GND and battery -",
+            "to": "gnd"
+          },
+          {
+            "part": "Battery +, through a 100k resistor",
+            "to": {
+              "gpio": 17
+            }
+          },
+          {
+            "part": "A wire from D0 to RST, so the timer can wake the board",
+            "to": {
+              "gpio": 16
+            }
+          }
+        ],
+        "uno": [
+          {
+            "part": "Regulator output (3.3 V)",
+            "to": "5v"
+          },
+          {
+            "part": "Regulator GND and battery -",
+            "to": "gnd"
+          },
+          {
+            "part": "Battery +, through a 100k resistor",
+            "to": {
+              "gpio": 14
+            }
+          },
+          {
+            "part": "The second 100k resistor, from that same pin",
+            "to": "gnd"
+          }
+        ]
+      }
+    },
+    {
+      "id": "ble_beacon",
+      "title": "Bluetooth presence beacon",
+      "summary": "Sends a Bluetooth LE beacon so phones and boards know it is near.",
+      "about": "Sends a beacon advert with a UUID, a major and a minor number several times a second. A listener uses the signal strength to tell how near it is, which makes it a presence tag for a room or a key ring. Give each beacon its own BEACON_MINOR. The ESP8266 and Uno have no Bluetooth.",
+      "category": "Wireless",
+      "parts": [],
+      "libraries": [],
+      "boards": [
+        "esp32",
+        "pico_w"
+      ],
+      "fqbnOptions": {
+        "pico_w": "ipbtstack=ipv4btcble"
+      },
+      "wifi": false,
+      "file": "ble_beacon/ble_beacon.ino",
+      "wiring": {
+        "esp32": [],
+        "pico_w": []
+      }
+    },
+    {
+      "id": "nfc_rc522",
+      "title": "Read NFC cards with an RC522",
+      "summary": "Prints the ID of every NFC card or tag held to the reader.",
+      "about": "Reads the UID of 13.56 MHz cards and key fobs with an RC522 reader on SPI. It shows the SPI bus and its four signals. Power the reader from 3.3 V only, and use the UID to tell your own tags apart, not as a lock.",
+      "category": "Sensors",
+      "parts": [
+        "An RC522 NFC reader",
+        "NFC cards or key fobs (13.56 MHz)"
+      ],
+      "libraries": [
+        {
+          "name": "MFRC522",
+          "version": "1.4.12"
+        }
+      ],
+      "boards": [
+        "esp32",
+        "esp8266",
+        "pico_w",
+        "uno"
+      ],
+      "wifi": false,
+      "file": "nfc_rc522/nfc_rc522.ino",
+      "wiring": {
+        "esp32": [
+          {
+            "part": "RC522 3.3V",
+            "to": "3v3"
+          },
+          {
+            "part": "RC522 GND",
+            "to": "gnd"
+          },
+          {
+            "part": "RC522 SDA (SS)",
+            "to": {
+              "gpio": 4
+            }
+          },
+          {
+            "part": "RC522 SCK",
+            "to": {
+              "gpio": 18
+            }
+          },
+          {
+            "part": "RC522 MOSI",
+            "to": {
+              "gpio": 23
+            }
+          },
+          {
+            "part": "RC522 MISO",
+            "to": {
+              "gpio": 19
+            }
+          },
+          {
+            "part": "RC522 RST",
+            "to": {
+              "gpio": 27
+            }
+          }
+        ],
+        "esp8266": [
+          {
+            "part": "RC522 3.3V",
+            "to": "3v3"
+          },
+          {
+            "part": "RC522 GND",
+            "to": "gnd"
+          },
+          {
+            "part": "RC522 SDA (SS)",
+            "to": {
+              "gpio": 4
+            }
+          },
+          {
+            "part": "RC522 SCK",
+            "to": {
+              "gpio": 14
+            }
+          },
+          {
+            "part": "RC522 MOSI",
+            "to": {
+              "gpio": 13
+            }
+          },
+          {
+            "part": "RC522 MISO",
+            "to": {
+              "gpio": 12
+            }
+          },
+          {
+            "part": "RC522 RST",
+            "to": {
+              "gpio": 5
+            }
+          }
+        ],
+        "pico_w": [
+          {
+            "part": "RC522 3.3V",
+            "to": "3v3"
+          },
+          {
+            "part": "RC522 GND",
+            "to": "gnd"
+          },
+          {
+            "part": "RC522 SDA (SS)",
+            "to": {
+              "gpio": 17
+            }
+          },
+          {
+            "part": "RC522 SCK",
+            "to": {
+              "gpio": 18
+            }
+          },
+          {
+            "part": "RC522 MOSI",
+            "to": {
+              "gpio": 19
+            }
+          },
+          {
+            "part": "RC522 MISO",
+            "to": {
+              "gpio": 16
+            }
+          },
+          {
+            "part": "RC522 RST",
+            "to": {
+              "gpio": 22
+            }
+          }
+        ],
+        "uno": [
+          {
+            "part": "RC522 3.3V",
+            "to": "3v3"
+          },
+          {
+            "part": "RC522 GND",
+            "to": "gnd"
+          },
+          {
+            "part": "RC522 SDA (SS)",
+            "to": {
+              "gpio": 10
+            }
+          },
+          {
+            "part": "RC522 SCK",
+            "to": {
+              "gpio": 13
+            }
+          },
+          {
+            "part": "RC522 MOSI",
+            "to": {
+              "gpio": 11
+            }
+          },
+          {
+            "part": "RC522 MISO",
+            "to": {
+              "gpio": 12
+            }
+          },
+          {
+            "part": "RC522 RST",
+            "to": {
+              "gpio": 9
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "sim800l_sms",
+      "title": "SMS alert with a SIM800L",
+      "summary": "Sends a text message when a button or door contact closes.",
+      "about": "Drives a SIM800L mobile modem with AT commands and sends a text when the button closes, at most once a minute. It shows talking to a module over a serial port, and why a modem needs its own supply. Set PHONE_NUMBER, and power the modem from a 4 V supply that gives 2 A peaks with its ground joined to the board's.",
+      "category": "Wireless",
+      "parts": [
+        "A SIM800L module",
+        "A SIM card",
+        "A 4 V supply that gives 2 A peaks (a lithium cell)",
+        "A push button or door contact",
+        "A 1k and a 2k resistor (for the Uno)"
+      ],
+      "libraries": [],
+      "boards": [
+        "esp32",
+        "esp8266",
+        "pico_w",
+        "uno"
+      ],
+      "wifi": false,
+      "file": "sim800l_sms/sim800l_sms.ino",
+      "wiring": {
+        "esp32": [
+          {
+            "part": "SIM800L TXD",
+            "to": {
+              "gpio": 16
+            }
+          },
+          {
+            "part": "SIM800L RXD",
+            "to": {
+              "gpio": 17
+            }
+          },
+          {
+            "part": "SIM800L GND, and the supply's -",
+            "to": "gnd"
+          },
+          {
+            "part": "Button, one leg",
+            "to": {
+              "gpio": 27
+            }
+          },
+          {
+            "part": "Button, other leg",
+            "to": "gnd"
+          }
+        ],
+        "esp8266": [
+          {
+            "part": "SIM800L TXD",
+            "to": {
+              "gpio": 14
+            }
+          },
+          {
+            "part": "SIM800L RXD",
+            "to": {
+              "gpio": 12
+            }
+          },
+          {
+            "part": "SIM800L GND, and the supply's -",
+            "to": "gnd"
+          },
+          {
+            "part": "Button, one leg",
+            "to": {
+              "gpio": 13
+            }
+          },
+          {
+            "part": "Button, other leg",
+            "to": "gnd"
+          }
+        ],
+        "pico_w": [
+          {
+            "part": "SIM800L TXD",
+            "to": {
+              "gpio": 9
+            }
+          },
+          {
+            "part": "SIM800L RXD",
+            "to": {
+              "gpio": 8
+            }
+          },
+          {
+            "part": "SIM800L GND, and the supply's -",
+            "to": "gnd"
+          },
+          {
+            "part": "Button, one leg",
+            "to": {
+              "gpio": 15
+            }
+          },
+          {
+            "part": "Button, other leg",
+            "to": "gnd"
+          }
+        ],
+        "uno": [
+          {
+            "part": "SIM800L TXD",
+            "to": {
+              "gpio": 2
+            }
+          },
+          {
+            "part": "SIM800L RXD, through the 1k resistor",
+            "to": {
+              "gpio": 3
+            }
+          },
+          {
+            "part": "The 2k resistor, from the SIM800L's RXD",
+            "to": "gnd"
+          },
+          {
+            "part": "SIM800L GND, and the supply's -",
+            "to": "gnd"
+          },
+          {
+            "part": "Button, one leg",
+            "to": {
+              "gpio": 4
+            }
+          },
+          {
+            "part": "Button, other leg",
+            "to": "gnd"
+          }
+        ]
+      }
+    },
+    {
+      "id": "ld2410_presence",
+      "title": "Human presence with an LD2410 radar",
+      "summary": "Senses a person in the room, even one sitting still.",
+      "about": "Reads the presence output of an LD2410 mmWave radar, which sees a still person where a PIR sees only movement. The ESP32 and Pico W also read target distances from its fast serial port. The ESP8266 and Uno have no spare hardware serial port for it, so they read the OUT pin alone.",
+      "category": "Sensors",
+      "parts": [
+        "An HLK-LD2410 radar module"
+      ],
+      "libraries": [
+        {
+          "name": "ld2410",
+          "version": "0.2.2",
+          "boards": [
+            "esp32",
+            "pico_w"
+          ]
+        }
+      ],
+      "boards": [
+        "esp32",
+        "esp8266",
+        "pico_w",
+        "uno"
+      ],
+      "wifi": false,
+      "file": "ld2410_presence/ld2410_presence.ino",
+      "wiring": {
+        "esp32": [
+          {
+            "part": "LD2410 VCC",
+            "to": "5v"
+          },
+          {
+            "part": "LD2410 GND",
+            "to": "gnd"
+          },
+          {
+            "part": "LD2410 OUT",
+            "to": {
+              "gpio": 27
+            }
+          },
+          {
+            "part": "LD2410 TX",
+            "to": {
+              "gpio": 16
+            }
+          },
+          {
+            "part": "LD2410 RX",
+            "to": {
+              "gpio": 17
+            }
+          }
+        ],
+        "esp8266": [
+          {
+            "part": "LD2410 VCC",
+            "to": "5v"
+          },
+          {
+            "part": "LD2410 GND",
+            "to": "gnd"
+          },
+          {
+            "part": "LD2410 OUT",
+            "to": {
+              "gpio": 14
+            }
+          }
+        ],
+        "pico_w": [
+          {
+            "part": "LD2410 VCC",
+            "to": "5v"
+          },
+          {
+            "part": "LD2410 GND",
+            "to": "gnd"
+          },
+          {
+            "part": "LD2410 OUT",
+            "to": {
+              "gpio": 15
+            }
+          },
+          {
+            "part": "LD2410 TX",
+            "to": {
+              "gpio": 9
+            }
+          },
+          {
+            "part": "LD2410 RX",
+            "to": {
+              "gpio": 8
+            }
+          }
+        ],
+        "uno": [
+          {
+            "part": "LD2410 VCC",
+            "to": "5v"
+          },
+          {
+            "part": "LD2410 GND",
+            "to": "gnd"
+          },
+          {
+            "part": "LD2410 OUT",
+            "to": {
+              "gpio": 2
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

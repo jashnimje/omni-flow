@@ -77,7 +77,9 @@ class VirtualBoard {
   }
 
   /// Starts a board. With [pty] it is reachable at [tty]; with [udp] at
-  /// 127.0.0.1:[udpPort]. [helloTo] is where its hello broadcasts go.
+  /// 127.0.0.1:[udpPort], and with both at both. [helloTo] is where its
+  /// hello broadcasts go. [key] is its update key, as `key.set` over USB
+  /// sets it, and [minuteMs] how long a minute of its deep sleep lasts.
   static Future<VirtualBoard> start({
     String node = 'virtual_board',
     bool pty = false,
@@ -85,6 +87,8 @@ class VirtualBoard {
     int? udpPort,
     int? helloTo,
     int helloEveryMs = 300,
+    String? key,
+    int? minuteMs,
   }) async {
     final binary = (await build())!;
     // A port picked here can be taken by a parallel test before the board
@@ -98,6 +102,8 @@ class VirtualBoard {
           port: udp ? (udpPort ?? await freePort()) : null,
           helloTo: helloTo,
           helloEveryMs: helloEveryMs,
+          key: key,
+          minuteMs: minuteMs,
         );
       } on StateError {
         if (!udp || udpPort != null || attempt == 3) rethrow;
@@ -112,6 +118,8 @@ class VirtualBoard {
     required int? port,
     required int? helloTo,
     required int helloEveryMs,
+    String? key,
+    int? minuteMs,
   }) async {
     final process = await Process.start(binary, [
       '--node',
@@ -121,6 +129,8 @@ class VirtualBoard {
       if (helloTo != null) ...['--hello-to', '$helloTo'],
       '--hello-every',
       '$helloEveryMs',
+      if (key != null) ...['--key', key],
+      if (minuteMs != null) ...['--minute-ms', '$minuteMs'],
     ]);
     final lines = process.stdout
         .transform(utf8.decoder)

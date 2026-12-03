@@ -5,6 +5,9 @@ import 'package:drift/drift.dart';
 import 'package:drift/native.dart';
 
 import '../devices/device.dart';
+import 'history_rollups.dart';
+
+export 'history_rollups.dart';
 
 part 'database.g.dart';
 
@@ -93,6 +96,38 @@ class DeviceHistory extends Table {
   /// The automation that made the change, or `user`. Null when the device
   /// reported it.
   TextColumn get changedBy => text().nullable()();
+}
+
+/// Each device key's history in time buckets, kept after the newest raw
+/// changes are dropped: hourly for [HistoryRetention.hours], daily for
+/// [HistoryRetention.days]. A number (or a true or false, read as 1 or 0)
+/// keeps its lowest, highest and sum, every value its newest one.
+@DataClassName('RollupRow')
+@TableIndex(name: 'history_rollups_span_start', columns: {#span, #start})
+class HistoryRollups extends Table {
+  TextColumn get deviceId => text()();
+  TextColumn get key => text()();
+
+  /// `hour` or `day`.
+  TextColumn get span => text()();
+
+  /// When the bucket starts: the hour in UTC, or the local midnight.
+  DateTimeColumn get start => dateTime()();
+
+  /// How many changes fell in the bucket, and how many of them were
+  /// numbers.
+  IntColumn get samples => integer()();
+  IntColumn get numbers => integer().withDefault(const Constant(0))();
+  RealColumn get minValue => real().nullable()();
+  RealColumn get maxValue => real().nullable()();
+  RealColumn get sumValue => real().nullable()();
+
+  /// The newest value in the bucket, and when it came.
+  TextColumn get lastJson => text()();
+  DateTimeColumn get lastAt => dateTime()();
+
+  @override
+  Set<Column> get primaryKey => {deviceId, key, span, start};
 }
 
 @DataClassName('FlowRow')
@@ -187,6 +222,7 @@ class ExecutionLog extends Table {
     Rooms,
     DeviceHistory,
     HouseRecords,
+    HistoryRollups,
   ],
 )
 class OmniDatabase extends _$OmniDatabase {
@@ -199,7 +235,7 @@ class OmniDatabase extends _$OmniDatabase {
   factory OmniDatabase.memory() => OmniDatabase(NativeDatabase.memory());
 
   @override
-  int get schemaVersion => 7;
+  int get schemaVersion => 8;
 
   /// The key version 2 kept the trust mark under, inside the flow JSON.
   static const legacyTrustedKey = '_trusted';
@@ -254,8 +290,21 @@ class OmniDatabase extends _$OmniDatabase {
           }
         }
       }
+      // Long-term history: the buckets start from the raw changes kept so
+      // far, so the charts do not begin empty.
+      // A file rewound to an earlier version by hand already has them.
+      if (from < 8 && !await _hasTable('history_rollups')) {
+        await m.createTable(historyRollups);
+        await m.createIndex(historyRollupsSpanStart);
+        await DriftRollupStore(this).backfill();
+      }
     },
   );
+
+  Future<bool> _hasTable(String table) async => (await customSelect(
+    "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?",
+    variables: [Variable.withString(table)],
+  ).get()).isNotEmpty;
 
   Future<bool> _hasColumn(String table, String column) async =>
       (await customSelect(
@@ -753,6 +802,8 @@ class DriftHistoryStore {
       '(SELECT id FROM device_history WHERE device_id = ? ORDER BY id DESC LIMIT ?)',
       [deviceId, deviceId, cap],
     );
+    // The buckets keep what the cap drops.
+    await DriftRollupStore(_db).addAll(deviceId, entries);
   }
 
   /// The newest changes of [deviceId] first, of [key] only when given, and
@@ -789,9 +840,12 @@ class DriftHistoryStore {
     ];
   }
 
-  Future<void> removeDevice(String deviceId) => (_db.delete(
-    _db.deviceHistory,
-  )..where((h) => h.deviceId.equals(deviceId))).go();
+  Future<void> removeDevice(String deviceId) async {
+    await (_db.delete(
+      _db.deviceHistory,
+    )..where((h) => h.deviceId.equals(deviceId))).go();
+    await DriftRollupStore(_db).removeDevice(deviceId);
+  }
 }
 
 /// Persists user manifests so the registry can be rebuilt on start.

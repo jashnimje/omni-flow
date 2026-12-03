@@ -2,8 +2,9 @@
 /// that starts from that trigger.
 library;
 
-import 'executor.dart' show FlowEffects;
+import 'executor.dart' show FlowEffects, HomeSource;
 import 'people_triggers.dart' show PeopleSource;
+import 'sun.dart' show HomeLocation;
 
 /// The trigger node a rule's `when[index]` compiles to.
 String ruleTriggerNodeId(int index) => 'when_$index';
@@ -49,6 +50,40 @@ Map<String, Object?> asIfMessage(Map<String, Object?> t, {DateTime? at}) {
   }
   if (t['sun'] != null || t['interval'] != null) {
     return {'scheduled': when.toIso8601String(), 'asIf': true};
+  }
+  if (t['mqtt'] case final String filter) {
+    // The topic with its wildcards filled, and the text or value it waits
+    // for, so a check of the message judges what would arrive.
+    final topic = filter
+        .split('/')
+        .map((l) => l == '+' ? 'any' : l)
+        .where((l) => l != '#')
+        .join('/');
+    final path = t['path'];
+    Object? payload = t['payload'];
+    if (path is String) {
+      Object? value = t.containsKey('value') ? t['value'] : true;
+      for (final part in path.split('.').reversed) {
+        value = {part: value};
+      }
+      payload = value;
+    }
+    return {
+      'topic': topic.isEmpty ? 'any' : topic,
+      'payload': payload ?? '',
+      if (path is String) 'value': t.containsKey('value') ? t['value'] : true,
+      'retained': false,
+      'asIf': true,
+    };
+  }
+  if (t['webhook'] != null) {
+    return {
+      'payload': const <String, Object?>{},
+      'query': const <String, Object?>{},
+      'method': 'POST',
+      'webhook': t['webhook'],
+      'asIf': true,
+    };
   }
   return {'asIf': true};
 }
@@ -130,7 +165,7 @@ FlowEffects asIfEffects(FlowEffects base, Map<String, Object?> msg) {
       : _AsIfEffects(base, states);
 }
 
-class _AsIfEffects implements FlowEffects, PeopleSource {
+class _AsIfEffects implements FlowEffects, PeopleSource, HomeSource {
   _AsIfEffects(this._base, this.deviceStates);
 
   final FlowEffects _base;
@@ -141,6 +176,12 @@ class _AsIfEffects implements FlowEffects, PeopleSource {
   @override
   Set<String>? get people => switch (_base) {
     final PeopleSource s => s.people,
+    _ => null,
+  };
+
+  @override
+  HomeLocation? homeOf(String flowId) => switch (_base) {
+    final HomeSource s => s.homeOf(flowId),
     _ => null,
   };
 

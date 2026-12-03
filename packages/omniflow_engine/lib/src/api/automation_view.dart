@@ -1,5 +1,11 @@
 import '../dag/node_types.dart';
-import '../dag/rules.dart' show daysSuffix, daysWords, sunTriggerLabel;
+import '../dag/rules.dart'
+    show
+        daysSuffix,
+        daysWords,
+        mqttTriggerWords,
+        sunConditionWords,
+        sunTriggerLabel;
 import 'clock_words.dart';
 import '../manifest/capability.dart';
 import '../manifest/driver_manifest.dart';
@@ -28,7 +34,11 @@ class SentenceContext {
     this.person,
     this.automations = const {},
     this.hour12 = false,
+    this.webhooks = const {},
   });
+
+  /// The hub's webhooks by id, with their names.
+  final Map<String, String> webhooks;
 
   final Map<String, String> names;
   final Map<String, DriverManifest> drivers;
@@ -151,6 +161,10 @@ class SentenceContext {
       return '${label[0].toUpperCase()}${label.substring(1)}';
     }
     if (t['interval'] != null) return 'Every ${seconds(t['interval'])}';
+    if (t['mqtt'] is String) return 'When ${mqttTriggerWords(t)}';
+    if (t['webhook'] is String) {
+      return 'When the webhook ${webhooks[t['webhook']] ?? t['webhook']} is called';
+    }
     return 'When I run it';
   }
 
@@ -206,6 +220,7 @@ class SentenceContext {
       return 'between ${clock(start)} and ${clock(end)}';
     }
     if (c['days'] is List) return daysWords(c['days'] as List);
+    if (c['sun'] is Map) return sunConditionWords(c['sun'] as Map);
     if (c['not'] is Map) {
       return 'not ${condition(Map<String, Object?>.from(c['not'] as Map))}';
     }
@@ -353,6 +368,13 @@ class SentenceContext {
     if (s['notify'] is Map) {
       final n = s['notify'] as Map;
       return 'notify ${_toWhom(n)}"${spoken('${n['title']}')}"';
+    }
+    if (s['publish'] is Map) {
+      final m = s['publish'] as Map;
+      final payload = m['payload'];
+      return payload is String && payload.isNotEmpty && payload.length <= 40
+          ? 'send "${spoken(payload)}" on ${m['topic']}'
+          : 'send a message on ${m['topic']}';
     }
     if (s['http'] is Map) {
       final h = s['http'] as Map;

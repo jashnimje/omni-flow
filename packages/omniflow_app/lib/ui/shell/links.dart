@@ -27,16 +27,26 @@ sealed class ShellLink {
     return switch (parts) {
       [] || ['home'] => const TabLink(ShellTab.home),
       ['automations'] => const TabLink(ShellTab.automations),
+      ['automations', 'import'] => const ImportLink(),
       ['devices'] => const TabLink(ShellTab.devices),
       ['settings'] => const TabLink(ShellTab.settings),
       ['search'] => const SearchLink(),
       ['add'] => const AddLink(),
       ['add', 'wiz'] => const WizImportLink(),
       ['settings', 'developer'] => const DeveloperLink(),
+      ['settings', 'security'] => const SecurityLink(),
+      ['settings', 'mqtt'] => const MqttLink(),
+      ['settings', 'webhooks'] => const WebhooksLink(),
+      ['settings', 'backup'] => const BackupLink(),
+      ['settings', 'backup', 'share'] => const BackupLink(share: true),
+      ['settings', 'places'] => const PlacesLink(),
       ['automation', final id] => AutomationLink(id),
       ['automation', final id, 'run', final run] => RunLink(id, run),
       ['review', final id] => ReviewLink(id),
       ['device', final id] => DeviceLink(id),
+      ['device', final id, 'history', final key] => HistoryLink(id, key),
+      ['logbook'] => const LogbookLink(),
+      ['energy'] => const EnergyLink(),
       _ => null,
     };
   }
@@ -100,6 +110,18 @@ class WizImportLink extends ShellLink {
   String get location => '/add/wiz';
 }
 
+/// Automations, Add from a file: an automation or a template someone
+/// shared.
+class ImportLink extends ShellLink {
+  const ImportLink();
+
+  @override
+  ShellTab get tab => ShellTab.automations;
+
+  @override
+  String get location => '/automations/import';
+}
+
 /// Settings, Developer (packets, run log, drivers, engine).
 class DeveloperLink extends ShellLink {
   const DeveloperLink();
@@ -109,6 +131,18 @@ class DeveloperLink extends ShellLink {
 
   @override
   String get location => '/settings/developer';
+}
+
+/// Settings, Places and people: where everyone is, and how OmniFlow
+/// knows (Wi-Fi, a beacon, an area on the map).
+class PlacesLink extends ShellLink {
+  const PlacesLink();
+
+  @override
+  ShellTab get tab => ShellTab.settings;
+
+  @override
+  String get location => '/settings/places';
 }
 
 /// One automation.
@@ -152,6 +186,43 @@ class ReviewLink extends ShellLink {
   String get location => '/review/${ShellLink._seg(id)}';
 }
 
+/// The home logbook: everything that happened, newest first.
+class LogbookLink extends ShellLink {
+  const LogbookLink();
+
+  @override
+  ShellTab get tab => ShellTab.home;
+
+  @override
+  String get location => '/logbook';
+}
+
+/// The Energy page: each plug, the price, and cost over time.
+class EnergyLink extends ShellLink {
+  const EnergyLink();
+
+  @override
+  ShellTab get tab => ShellTab.home;
+
+  @override
+  String get location => '/energy';
+}
+
+/// One device key's history chart.
+class HistoryLink extends ShellLink {
+  const HistoryLink(this.id, this.key);
+
+  final String id;
+  final String key;
+
+  @override
+  ShellTab get tab => ShellTab.devices;
+
+  @override
+  String get location =>
+      '/device/${ShellLink._seg(id)}/history/${ShellLink._seg(key)}';
+}
+
 /// One device's page.
 class DeviceLink extends ShellLink {
   const DeviceLink(this.id);
@@ -163,4 +234,53 @@ class DeviceLink extends ShellLink {
 
   @override
   String get location => '/device/${ShellLink._seg(id)}';
+}
+
+/// Settings, Backup and restore. With [share], it opens the share sheet for
+/// the newest automatic backup, as the "Your backup is ready" notification
+/// does.
+class BackupLink extends ShellLink {
+  const BackupLink({this.share = false});
+
+  final bool share;
+
+  @override
+  ShellTab get tab => ShellTab.settings;
+
+  @override
+  String get location => share ? '/settings/backup/share' : '/settings/backup';
+}
+
+/// Settings, Security: arm, disarm and the sensors and sirens. The alarm's
+/// notification opens it.
+class SecurityLink extends ShellLink {
+  const SecurityLink();
+
+  @override
+  ShellTab get tab => ShellTab.settings;
+
+  @override
+  String get location => '/settings/security';
+}
+
+/// Settings, Message brokers: the MQTT brokers and their topic browser.
+class MqttLink extends ShellLink {
+  const MqttLink();
+
+  @override
+  ShellTab get tab => ShellTab.settings;
+
+  @override
+  String get location => '/settings/mqtt';
+}
+
+/// Settings, Webhooks: what other services call on the hub.
+class WebhooksLink extends ShellLink {
+  const WebhooksLink();
+
+  @override
+  ShellTab get tab => ShellTab.settings;
+
+  @override
+  String get location => '/settings/webhooks';
 }

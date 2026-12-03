@@ -42,17 +42,28 @@ const _readCommands = {
   'automation.removed',
   // An automation as a diagram, with a run's path lit.
   'automation.diagram',
+  // One automation or a saved template as a file to share.
+  'automation.export',
+  'automation.template.export',
   'board.describe',
   'board.ports',
+  'serial.ports',
+  // What answers on a board's I2C bus.
+  'board.scan',
   'device.discover',
   'device.get',
   'device.history',
+  // Long-term history by the hour, day, week or month, and the home
+  // logbook, with the private keys left out as in device.history.
+  'device.history.series',
+  'logbook.list',
   'device.list',
   'driver.list',
   'driver.validate',
   // Energy use per plug and its price.
   'energy.price',
   'energy.summary',
+  'energy.cost',
   'engine.status',
   'flow.dryRun',
   'flow.get',
@@ -92,16 +103,32 @@ const _readCommands = {
   'tv.system',
   'var.list',
   'zone.list',
+  // The MQTT brokers (never a password) and the hub's webhooks (never a
+  // token).
+  'mqtt.broker.list',
+  'webhook.list',
 };
 
 /// What [AgentAccess.setup] adds: setting the home up. Automations an agent
 /// saves are still untrusted, so a high-risk one waits for the user.
 const _setupCommands = {
+  // An imported automation is always saved untrusted, so a risky step
+  // waits for the user, and saved templates are the home's own.
+  'automation.import',
+  'automation.template.import',
+  'automation.template.remove',
+  'automation.template.save',
   'automation.enable',
   'automation.remove',
   'automation.run',
   'automation.save',
   'board.pins',
+  // A sensor's rate, a remote's code learned or saved as a button, and
+  // keeping a sleeping board awake.
+  'board.button',
+  'board.learn',
+  'board.sensor',
+  'board.wake',
   // config.export shows the whole home and home.location where it is, so
   // neither is open at read.
   'config.export',
@@ -178,6 +205,18 @@ const _setupCommands = {
   // is the user's.
   'house.add',
   'house.rename',
+  // The security mode says whether the home is empty, so reading it needs
+  // setup, like home's location. Arming only makes the home safer.
+  'security.get',
+  'security.arm',
+  // The MQTT brokers automations use, and the topic browser, which shows
+  // what devices report like the packet view, so it needs setup too.
+  'mqtt.broker.save',
+  'mqtt.broker.remove',
+  'mqtt.browse.start',
+  'mqtt.browse.stop',
+  'mqtt.browse.tree',
+  'mqtt.publish',
 };
 
 /// Why each command no agent may send is the user's alone.
@@ -230,8 +269,17 @@ const _userOnly = {
   'phone.headphones': 'what the phone reports would fire automations falsely',
   'phone.boot': 'what the phone reports would fire automations falsely',
   'phone.package': 'what the phone reports would fire automations falsely',
+  'phone.geofence': 'what the phone reports would fire automations falsely',
+  'phone.location': 'what the phone reports would fire automations falsely',
   'zone.remove': 'removing a place deletes it with its history',
   'board.flash': 'writing firmware replaces what a board runs',
+  'board.erase': 'erasing a board deletes what it runs',
+  'serial.open': 'a serial terminal reaches a board\'s own console',
+  'serial.write': 'a serial terminal reaches a board\'s own console',
+  'serial.set': 'the reset lines restart a board',
+  'serial.close': 'a serial terminal reaches a board\'s own console',
+  'serial.send': 'a serial terminal reaches a board\'s own console',
+  'board.update': 'writing firmware replaces what a board runs',
   'device.move':
       'pointing a device at a new address decides where its commands go',
   'house.remove':
@@ -239,6 +287,24 @@ const _userOnly = {
       'choose to',
   'config.import':
       'restoring a backup replaces the home, and only you choose to',
+  'security.disarm':
+      'disarming opens the home to anyone there, so only you do it',
+  'security.set':
+      'which sensors and sirens guard the home, and the delays, are yours '
+      'to choose',
+  'backup.auto.copied':
+      'only the phone that copied a backup says whether it worked',
+  'mqtt.broker.password': 'keys and passwords never pass through an agent',
+  'mqtt.retained.clear':
+      'it deletes the message the broker keeps, which devices read when '
+      'they start',
+  'webhook.create':
+      'a webhook\'s token is a key, and keys never pass through an agent',
+  'webhook.rotate':
+      'a webhook\'s token is a key, and keys never pass through an agent',
+  'webhook.remove': 'removing a webhook stops the service that calls it',
+  'webhook.listen.set':
+      'where the hub listens decides who can reach it, and only you choose',
 };
 
 /// Each `tv.*` command is also an `android.*` one, and both names get the
@@ -314,6 +380,10 @@ const agentPrivateEventKeys = {
 Object? agentReadView(Object? result, AgentAccess level) =>
     level == AgentAccess.setup ? result : _withoutPrivate(result);
 
+/// The key a place keeps its area on the map under. Its centre is as
+/// private as home's location, so at read only its size is left.
+const agentPrivateGeoKey = 'geo';
+
 Object? _withoutPrivate(Object? value) {
   if (value is List) {
     return [
@@ -333,6 +403,11 @@ Object? _withoutPrivate(Object? value) {
         }
       else if (privateEvent && e.key == 'payload' && e.value is Map)
         e.key: const <String, Object?>{}
+      else if (e.key == agentPrivateGeoKey && e.value is Map)
+        e.key: {
+          for (final g in (e.value as Map).entries)
+            if (g.key != 'latitude' && g.key != 'longitude') g.key: g.value,
+        }
       else if (!agentPrivateVariables.contains(e.key))
         e.key: _withoutPrivate(e.value),
   };
@@ -427,6 +502,15 @@ String? agentRefusal(
   if (houseMoveCommands.contains(command) && args['moveTo'] != null) {
     return 'moving a thing or an automation to another house is for the '
         'user only: it can turn off the automations of the old house';
+  }
+  if (command == 'backup.auto.set' && args['target'] != null) {
+    return 'choosing where backups go is for the user only: the folder '
+        'decides where a copy of the whole home is written';
+  }
+  if (command == 'device.history.series' &&
+      agentPrivateStateKeys.contains(args['key']) &&
+      level != AgentAccess.setup) {
+    return _needsSetup(command);
   }
   if (agentReadCommands.contains(command)) return null;
   if (agentSetupCommands.contains(command)) {

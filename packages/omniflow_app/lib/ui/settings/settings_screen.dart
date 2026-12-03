@@ -20,6 +20,7 @@ import '../home/home_presence.dart';
 import '../home/mode_picker.dart' show showModePicker;
 import '../shell/shell.dart';
 import '../tags/tags_page.dart' show TagsPage;
+import '../tools/tools_page.dart' show MakerToolsPage;
 import '../help/screen_help.dart';
 import '../onboarding/home_setup.dart' show HomeSetupRow, setupProgressProvider;
 import 'agent_access.dart';
@@ -32,9 +33,12 @@ import 'home_location_page.dart' show HomeLocationPage, HomeLocationRow;
 import 'phone_access.dart';
 import 'places_page.dart';
 import 'rooms_page.dart';
+import 'security_page.dart' show SecuritySettingsRow, SecurityPage;
 import 'shake_scene.dart';
 import 'update_rows.dart' show UpdateAvailableRow;
 import 'variables_page.dart';
+import 'mqtt_page.dart' show MqttBrokersPage;
+import 'webhooks_page.dart' show WebhooksPage;
 import 'whats_new.dart';
 import 'away_lighting_page.dart' show SmartHomeSettingsRows;
 
@@ -93,7 +97,7 @@ final settingsPlaces = [
     OmniIcons.place,
     PlacesPage.new,
     section: _yourHome,
-    keywords: ['presence', 'wifi', 'away'],
+    keywords: ['presence', 'wifi', 'away', 'location', 'area', 'map'],
   ),
   SettingsPlace(
     'Home location',
@@ -103,6 +107,13 @@ final settingsPlaces = [
     keywords: ['city', 'sunrise', 'sunset', 'address', 'where'],
   ),
   SettingsPlace('Rooms', OmniIcons.room, RoomsPage.new, section: _yourHome),
+  SettingsPlace(
+    'Security',
+    OmniIcons.permissions,
+    SecurityPage.new,
+    section: _yourHome,
+    keywords: ['alarm', 'arm', 'disarm', 'siren', 'away'],
+  ),
   SettingsPlace(
     'Scenes',
     OmniIcons.scene,
@@ -170,6 +181,39 @@ final settingsPlaces = [
     HubPage.new,
     section: _more,
     shownOn: _hasHubMode,
+  ),
+  SettingsPlace(
+    'Message brokers',
+    OmniIcons.hub,
+    MqttBrokersPage.new,
+    section: _more,
+    keywords: ['mqtt', 'topics', 'broker', 'messages'],
+  ),
+  SettingsPlace(
+    'Webhooks',
+    OmniIcons.openLink,
+    WebhooksPage.new,
+    section: _more,
+    keywords: ['webhook', 'token', 'service', 'calls'],
+  ),
+  SettingsPlace(
+    'Maker tools',
+    OmniIcons.handyman,
+    MakerToolsPage.new,
+    section: _more,
+    keywords: [
+      'serial',
+      'terminal',
+      'bluetooth',
+      'ble',
+      'beacon',
+      'sample',
+      'arduino',
+      'calculator',
+      'resistor',
+      'pinout',
+      'flash',
+    ],
   ),
   SettingsPlace(
     'Developer',
@@ -295,7 +339,8 @@ class SettingsScreen extends ConsumerWidget {
               chevron: true,
               onTap: () => _push(context, const PlacesPage()),
             ),
-            HomeLocationRow(divider: mode != null),
+            const HomeLocationRow(),
+            SecuritySettingsRow(divider: mode != null),
             if (mode != null)
               OmniListRow(
                 key: const ValueKey('settings-mode'),
@@ -401,8 +446,37 @@ class SettingsScreen extends ConsumerWidget {
               onTap: () => _push(context, const VariablesPage()),
             ),
             const SmartHomeSettingsRows(),
+            OmniListRow(
+              key: const ValueKey('settings-mqtt'),
+              icon: OmniIcons.hub,
+              title: 'Message brokers',
+              subtitle: 'MQTT: start automations from messages, and see topics',
+              subtitleLines: 2,
+              chevron: true,
+              onTap: () => _push(context, const MqttBrokersPage()),
+            ),
+            OmniListRow(
+              key: const ValueKey('settings-webhooks'),
+              icon: OmniIcons.openLink,
+              title: 'Webhooks',
+              subtitle: 'Let other services start automations on your hub',
+              subtitleLines: 2,
+              chevron: true,
+              onTap: () => _push(context, const WebhooksPage()),
+            ),
             if (features.hubMode) const HomeRunsOnRow(),
             if (features.shake) const ShakeSceneRow(),
+            OmniListRow(
+              key: const ValueKey('settings-maker-tools'),
+              icon: OmniIcons.handyman,
+              title: 'Maker tools',
+              subtitle:
+                  'Serial terminal, Bluetooth scanner, sample programs and '
+                  'calculators',
+              subtitleLines: 2,
+              chevron: true,
+              onTap: () => _push(context, const MakerToolsPage()),
+            ),
             if (features.usbBoards)
               OmniListRow(
                 key: const ValueKey('settings-usb'),

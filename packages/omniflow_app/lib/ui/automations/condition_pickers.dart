@@ -14,12 +14,12 @@ Future<RuleCondition?> pickCondition(BuildContext context, RuleWords words) {
         t,
   ];
   const me = 'Me', time = 'Time', inThings = 'Things';
-  const variables = 'Variables';
+  const variables = 'Variables', groups = 'Groups';
   return showLibrary(
     context,
     title: 'Only if…',
     hint: 'Search devices, places, times',
-    categories: const [me, time, inThings, variables],
+    categories: const [me, time, inThings, variables, groups],
     choices: [
       if (words.people.isNotEmpty)
         LibraryChoice(
@@ -48,6 +48,15 @@ Future<RuleCondition?> pickCondition(BuildContext context, RuleWords words) {
         icon: OmniIcons.time,
         category: time,
         onTap: _then(betweenForm),
+      ),
+      LibraryChoice(
+        key: 'pick-sun-window',
+        title: 'While it is dark or light',
+        subtitle: 'after sunset, or between sunrise and sunset',
+        icon: OmniIcons.sun,
+        category: time,
+        keywords: 'sun sunset sunrise night day',
+        onTap: _then(sunConditionForm),
       ),
       LibraryChoice(
         key: 'pick-days',
@@ -82,6 +91,44 @@ Future<RuleCondition?> pickCondition(BuildContext context, RuleWords words) {
         icon: AutomationIcons.variable,
         category: variables,
         onTap: _then(variableForm),
+      ),
+      LibraryChoice(
+        key: 'pick-msg',
+        title: 'What the trigger brought',
+        subtitle: 'a message\'s text, a value in it, or a new state',
+        icon: AutomationIcons.variable,
+        category: variables,
+        keywords: 'message payload value',
+        onTap: _then(messageConditionForm),
+      ),
+      LibraryChoice(
+        key: 'pick-any-of',
+        title: 'Any of these',
+        subtitle: 'one of a few checks is enough',
+        icon: OmniIcons.branch,
+        category: groups,
+        keywords: 'or either',
+        onTap: (c) async =>
+            Navigator.of(c).pop(GroupCondition(GroupCondition.anyOf)),
+      ),
+      LibraryChoice(
+        key: 'pick-all-of',
+        title: 'All of these',
+        subtitle: 'a few checks that must all hold, as one',
+        icon: OmniIcons.branch,
+        category: groups,
+        keywords: 'and both',
+        onTap: (c) async =>
+            Navigator.of(c).pop(GroupCondition(GroupCondition.allOf)),
+      ),
+      LibraryChoice(
+        key: 'pick-not',
+        title: 'Not',
+        subtitle: 'holds when a check does not',
+        icon: OmniIcons.close,
+        category: groups,
+        keywords: 'opposite unless',
+        onTap: _then((c) => notConditionForm(c, words)),
       ),
     ],
   );
@@ -118,6 +165,12 @@ Future<RuleCondition?> editCondition(
       return daysForm(context, c);
     case PeopleCondition():
       return peopleConditionForm(context, c);
+    case SunCondition():
+      return sunConditionForm(context, c);
+    case CompareCondition(source: 'msg'):
+      return messageConditionForm(context, c);
+    case NotCondition():
+      return notConditionForm(context, words, c);
     default:
       return null;
   }

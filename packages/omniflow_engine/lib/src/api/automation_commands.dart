@@ -1,4 +1,5 @@
 import 'api_error.dart';
+import 'automation_share.dart' show UserTemplates;
 import 'automation_view.dart';
 import 'clock_words.dart' show callHour12;
 import 'command_args.dart';
@@ -35,6 +36,10 @@ class AutomationCommands {
   final StoredFlows _stored;
   final FlowCommands _flowCommands;
   final LinkCommands _linkCommands;
+
+  /// The templates the user saved or imported, listed and filled beside
+  /// the built-in ones. Null on a core that keeps none.
+  UserTemplates? userTemplates;
 
   /// The command table entries, for the engine's command table.
   Map<String, CommandHandler> get commands => {
@@ -335,8 +340,13 @@ class AutomationCommands {
         for (final f in await DriftFlowStore(_core.db).all())
           '${f.json['id']}': '${f.json['name']}',
       },
+      webhooks: webhookNames?.call() ?? const {},
     );
   }
+
+  /// The hub's webhooks by id, with their names, for the sentences. Set
+  /// by the engine.
+  Map<String, String> Function()? webhookNames;
 
   /// `{id?, values?}`: the rule templates. With `id` and `values`, that
   /// template with its placeholders filled, ready for `automation.save`.
@@ -344,13 +354,18 @@ class AutomationCommands {
     final id = optStringArg(args, 'id');
     // The gallery lists ruleTemplates. The part templates, offered once a
     // part is wired to a board, are listed with `parts` and filled by id.
+    final user = userTemplates;
     final chosen = id == null
-        ? (args['parts'] == true ? partTemplates : ruleTemplates)
-        : [?templateById(id)];
+        ? (args['parts'] == true
+              ? partTemplates
+              : [...ruleTemplates, ...?user?.all])
+        : [?(templateById(id) ?? user?.byId(id))];
     if (chosen.isEmpty) throw ApiError('not_found', 'no template $id');
+    Map<String, Object?> json(RuleTemplate t) =>
+        user?.byId(t.id) == null ? t.toJson() : user!.jsonOf(t);
     if (args['values'] == null) {
       return {
-        'templates': [for (final t in chosen) t.toJson()],
+        'templates': [for (final t in chosen) json(t)],
       };
     }
     if (id == null) throw ApiError('invalid', 'values needs a template id');
@@ -359,7 +374,7 @@ class AutomationCommands {
       return {
         'templates': [
           {
-            ...chosen.single.toJson(),
+            ...json(chosen.single),
             'spec': fillTemplate(
               chosen.single,
               objectArg(args, 'values'),

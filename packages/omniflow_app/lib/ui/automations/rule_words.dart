@@ -367,6 +367,8 @@ class RuleWords {
     ManualTrigger() => 'Only when I run it',
     PeopleTrigger() => peopleTriggerText(t),
     EngineStartTrigger() => 'When OmniFlow starts',
+    MqttTrigger() => 'A message arrives on ${t.topic}',
+    WebhookTrigger() => 'Webhook ${t.id} is called',
   };
 
   /// A state that has held for [ms]: "Front door has been on for 5 min",
@@ -502,6 +504,8 @@ class RuleWords {
     ManualTrigger() => OmniIcons.action,
     PeopleTrigger() => OmniIcons.home,
     EngineStartTrigger() => engineStartIcon,
+    MqttTrigger() => OmniIcons.packets,
+    WebhookTrigger() => AutomationIcons.web,
   };
 
   // Conditions.
@@ -517,6 +521,15 @@ class RuleWords {
     BetweenCondition() => 'Between ${c.start} and ${c.end}',
     DaysCondition() => _capital(daysText(c.days)),
     PeopleCondition() => peopleConditionText(c),
+    SunCondition() =>
+      c.dark ? 'Between sunset and sunrise' : 'Between sunrise and sunset',
+    GroupCondition(:final conditions) when conditions.isEmpty =>
+      c.isAny ? 'Any of these…' : 'All of these…',
+    GroupCondition() => _capital(
+      [for (final inner in c.conditions) _lower(condition(inner))]
+          .join(c.isAny ? ', or ' : ', and '),
+    ),
+    NotCondition() => 'Not: ${_lower(condition(c.inner))}',
     UnknownCondition() => 'A condition made outside this app',
   };
 
@@ -577,6 +590,9 @@ class RuleWords {
     BetweenCondition() => OmniIcons.time,
     DaysCondition() => AutomationIcons.days,
     PeopleCondition() => OmniIcons.person,
+    SunCondition() => OmniIcons.sun,
+    GroupCondition() => OmniIcons.branch,
+    NotCondition() => conditionIcon(c.inner),
     UnknownCondition() => OmniIcons.info,
   };
 
@@ -802,6 +818,7 @@ class RuleWords {
     MathStep() ||
     DateStep() ||
     ForEachStep() => joinParts(stepParts(s)),
+    PublishStep() => 'Send a message on ${s.topic}',
     UnknownStep() => 'A step made outside this app',
   };
 
@@ -947,6 +964,7 @@ class RuleWords {
     MathStep() => AutomationIcons.math,
     DateStep() => AutomationIcons.date,
     ForEachStep() => AutomationIcons.forEach,
+    PublishStep() => AutomationIcons.send,
     UnknownStep() => OmniIcons.info,
   };
 

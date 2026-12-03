@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:args/args.dart';
 import 'package:args/command_runner.dart';
 
+import '../api/flash_commands.dart' show FlashCommands;
 import 'omni_command_runner.dart';
 import 'one_shot.dart';
 
@@ -115,6 +116,27 @@ Command<int> energyCommand() =>
         options: (p) =>
             p.addFlag('clear', negatable: false, help: 'Take the price away.'),
         route: _priceSet,
+      ),
+      _Verb(
+        'cost',
+        'kWh and cost per day, week or month, oldest first: '
+            'omni energy cost --period month --count 12',
+        'energy.cost',
+        (a) => {
+          'period': ?a.option('period'),
+          'count': ?_int(a.option('count'), 'count'),
+        },
+        usageLine: '[--period day|week|month] [--count N]',
+        options: (p) => p
+          ..addOption(
+            'period',
+            allowed: ['day', 'week', 'month'],
+            help: 'What to add up by. Default: day.',
+          )
+          ..addOption(
+            'count',
+            help: 'How many periods. Default: 14 days, 8 weeks or 12 months.',
+          ),
       ),
     ]);
 
@@ -241,7 +263,7 @@ Command<int> awayCommand() => _Group(
   ],
 );
 
-/// `omni board ports` and `omni board flash`.
+/// `omni board ports`, `omni board flash` and `omni board erase`.
 List<Command<int>> boardFlashVerbs() => [
   _Verb(
     'ports',
@@ -252,31 +274,108 @@ List<Command<int>> boardFlashVerbs() => [
   _Verb(
     'flash',
     'Write firmware to a board on this engine\'s USB, then start it: omni '
-        'board flash PORT --chip esp32 --file node.bin. Only a phone\'s own USB '
-        'can be flashed. On a computer use arduino-cli.',
+        'board flash PORT --file node.bin, or several files at their '
+        'addresses: --image 0x0=bootloader.bin --image 0x8000=partitions.bin '
+        '--image 0x10000=app.bin. The chip is found on the port; --chip '
+        'checks it.',
     'board.flash',
     (a) {
-      final chip = a.option('chip');
       final file = a.option('file');
-      if (chip == null || file == null) {
-        throw UsageException('needs --chip and --file', '');
+      final images = a.multiOption('image');
+      if ((file == null) == images.isEmpty) {
+        throw UsageException('needs --file or --image', '');
       }
       return {
         'port': _one(a, 'PORT'),
-        'chip': chip,
-        'file': file,
+        'chip': ?a.option('chip'),
+        'file': ?file,
+        if (images.isNotEmpty)
+          'images': [
+            for (final i in images)
+              if (i.split('=') case [final offset, final path])
+                {'offset': offset, 'file': path}
+              else
+                throw UsageException('--image is ADDRESS=FILE', ''),
+          ],
         'offset': ?_int(a.option('offset'), 'offset'),
+        if (a.flag('erase')) 'erase': true,
+        'flashSize': ?_int(a.option('flash-size'), 'flash-size'),
       };
     },
-    usageLine: 'PORT --chip esp32|esp8266|uno --file FILE [--offset N]',
+    usageLine:
+        'PORT (--file FILE [--offset N] | --image ADDR=FILE ...) '
+        '[--chip CHIP] [--erase]',
     options: (p) => p
       ..addOption(
         'chip',
-        allowed: ['esp32', 'esp8266', 'uno'],
-        help: 'The board\'s chip.',
+        allowed: FlashCommands.chips.keys,
+        help: 'The board\'s chip, checked before anything is written.',
       )
       ..addOption('file', help: 'A .bin for ESP chips, an Intel .hex for Uno.')
-      ..addOption('offset', help: 'Where an ESP image starts, 0 by default.'),
+      ..addOption('offset', help: 'Where an ESP image starts, 0 by default.')
+      ..addMultiOption('image', help: 'ADDRESS=FILE, one per file.')
+      ..addFlag('erase', help: 'Erase the whole chip first.')
+      ..addOption(
+        'flash-size',
+        help: 'The flash size in bytes, 4 MB by default.',
+      ),
+  ),
+  _Verb(
+    'erase',
+    'Erase the whole flash of the ESP board on PORT: omni board erase PORT.',
+    'board.erase',
+    (a) => {
+      'port': _one(a, 'PORT'),
+      'chip': ?a.option('chip'),
+      'flashSize': ?_int(a.option('flash-size'), 'flash-size'),
+    },
+    usageLine: 'PORT [--chip CHIP]',
+    options: (p) => p
+      ..addOption('chip', allowed: FlashCommands.chips.keys)
+      ..addOption(
+        'flash-size',
+        help: 'The flash size in bytes, 4 MB by default.',
+      ),
+  ),
+];
+
+/// `omni serial ports` and `omni serial send`: the serial terminal's ports,
+/// and one line sent with what comes back.
+List<Command<int>> serialVerbs() => [
+  _Verb(
+    'ports',
+    'Every serial port: USB boards and paired Bluetooth serial boards.',
+    'serial.ports',
+    (a) => const {},
+  ),
+  _Verb(
+    'send',
+    'Send TEXT to PORT and show what comes back: omni serial send '
+        '/dev/cu.usbserial-0001 "status" --baud 115200 --wait 2000. The '
+        'line ending is added unless --ending none.',
+    'serial.send',
+    (a) {
+      final ending = switch (a.option('ending')) {
+        'none' => '',
+        'cr' => '\r',
+        'crlf' => '\r\n',
+        _ => '\n',
+      };
+      final text = a.rest.length > 1 ? a.rest.sublist(1).join(' ') : '';
+      return {
+        'port': a.rest.isEmpty
+            ? throw UsageException('needs PORT', '')
+            : a.rest.first,
+        'text': text.isEmpty ? '' : '$text$ending',
+        'baud': ?_int(a.option('baud'), 'baud'),
+        'waitMs': ?_int(a.option('wait'), 'wait'),
+      };
+    },
+    usageLine: 'PORT [TEXT] [--baud N] [--wait MS] [--ending lf|cr|crlf|none]',
+    options: (p) => p
+      ..addOption('baud', help: 'The speed, 115200 by default.')
+      ..addOption('wait', help: 'How long to listen, 1500 ms by default.')
+      ..addOption('ending', allowed: ['lf', 'cr', 'crlf', 'none']),
   ),
 ];
 

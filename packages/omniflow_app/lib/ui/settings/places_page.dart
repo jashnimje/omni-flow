@@ -14,6 +14,8 @@ import '../automations/form_parts.dart' show showFormSheet, DurationInput;
 import '../add/room_field.dart' show showOrganizeSheet;
 import '../devices/device_text.dart';
 import '../home/home_presence.dart';
+import '../../api/geo_place_calls.dart';
+import 'geo_place_page.dart';
 
 /// The places that have inputs, as zone.list reports them.
 /// Read again whenever a place or device changes anywhere (the CLI, an
@@ -30,6 +32,7 @@ Json? homeZone(List<Json> zones) =>
 String sourceWord(PresenceSource s) => switch (s) {
   PresenceSource.wifi => 'Wi-Fi',
   PresenceSource.ble => 'the Bluetooth beacon',
+  PresenceSource.gps => 'this phone\'s location',
   PresenceSource.hub => 'a hub',
   PresenceSource.manual => 'you',
   PresenceSource.unknown => 'nothing yet',
@@ -85,6 +88,8 @@ class _PlacesPageState extends ConsumerState<PlacesPage> {
         },
       if (identical(ble, _keep) && zone['ble'] != null) 'ble': zone['ble'],
       if (!identical(ble, _keep) && ble != null) 'ble': ble,
+      // The area on the map stays as it is: only its own page changes it.
+      'geo': ?zone['geo'],
     };
   }
 
@@ -156,6 +161,7 @@ class _PlacesPageState extends ConsumerState<PlacesPage> {
     final wifi = zone['wifi'] is Map ? zone['wifi'] as Map : const {};
     final ssids = (wifi['ssids'] as List? ?? const []).cast<String>();
     final ble = zone['ble'] is Map ? zone['ble'] as Map : null;
+    final area = GeoPlaceCalls.areaOf(zone);
     final exitMs = (ble?['exitDwellMs'] as num?)?.toInt();
     final awayMs = (wifi['awayAfterMs'] as num?)?.toInt() ?? _defaultAwayMs;
     return DetailPage(
@@ -203,11 +209,11 @@ class _PlacesPageState extends ConsumerState<PlacesPage> {
         tone: presence?.home == true ? HeroTone.accent : HeroTone.plain,
       ),
       children: (context) => [
-        if (ssids.isNotEmpty &&
+        if ((ssids.isNotEmpty || area != null) &&
             ref.watch(phoneAccessStateProvider).value?.locationAlways == false)
           OmniBanner.warning(
             key: const ValueKey('wifi-needs-always'),
-            'With the screen off, Android hides the Wi-Fi name from '
+            'With the screen off, Android hides where this phone is from '
             'OmniFlow, so arriving home goes unnoticed until you open it. '
             'Allow location all the time to fix it.',
             actionLabel: 'Allow',
@@ -255,6 +261,22 @@ class _PlacesPageState extends ConsumerState<PlacesPage> {
             ),
           ),
           OmniListRow(
+            key: const ValueKey('presence-geo'),
+            icon: OmniIcons.place,
+            title: GeoPlacePage.title,
+            subtitle: area == null
+                ? 'counts you here from the street, before the Wi-Fi joins'
+                : areaSummary(area),
+            value: area == null ? 'Set up' : null,
+            chevron: true,
+            onTap: () async {
+              final saved = await Navigator.of(context).push<bool>(
+                MaterialPageRoute(builder: (_) => GeoPlacePage(zone: zone)),
+              );
+              if (saved == true) ref.invalidate(zonesProvider);
+            },
+          ),
+          OmniListRow(
             key: ValueKey('presence-hub'),
             icon: OmniIcons.hub,
             title: 'Seen by a hub',
@@ -285,12 +307,8 @@ class _PlacesPageState extends ConsumerState<PlacesPage> {
             key: ValueKey('person-${p.id}'),
             icon: OmniIcons.person,
             title: p.name,
-            subtitle: phone == null ? null : 'this phone',
-            value: switch (Presence.of(p.json).home) {
-              true => 'home',
-              false => 'away',
-              null => null,
-            },
+            subtitle: personPhonesWords(p, devices, person?.id),
+            value: personPlaceWords(p, devices),
             chevron: true,
             onTap: () => showOrganizeSheet(context, p.json),
           ),
@@ -340,4 +358,44 @@ class _PlacesPageState extends ConsumerState<PlacesPage> {
     final s = ms ~/ 1000;
     return s < 60 ? '$s s' : '${s ~/ 60} min';
   }
+}
+
+/// Where [person] is, in words: the name of the place they reached last,
+/// "home", "away", or nothing before any reading.
+String? personPlaceWords(DeviceView person, List<DeviceView> devices) {
+  final state = person.state;
+  final place = state['place'];
+  if (place is String) {
+    final named = devices.where((d) => d.id == place).firstOrNull;
+    if (state['home'] == true) return 'home';
+    return 'at ${named?.name ?? place}';
+  }
+  return switch (Presence.of(person.json).home) {
+    true => 'home',
+    false => 'away',
+    null => null,
+  };
+}
+
+/// Which phones tell where [person] is: "this phone", "Asha's phone", or
+/// that no phone does yet. [household] is the person this phone feeds.
+String personPhonesWords(
+  DeviceView person,
+  List<DeviceView> devices,
+  String? household,
+) {
+  final phones = [
+    for (final d in devices)
+      if (d.driver == 'phone' &&
+          (d.json['settings'] as Map?)?['person'] == person.id)
+        d,
+  ];
+  if (phones.isEmpty) {
+    return person.id == household ? 'this phone' : 'no phone tells yet';
+  }
+  final names = [
+    for (final d in phones)
+      d.id == 'phone' && person.id == household ? 'this phone' : d.name,
+  ];
+  return 'seen by ${names.join(', ')}';
 }

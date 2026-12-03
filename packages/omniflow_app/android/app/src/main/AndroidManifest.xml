@@ -48,6 +48,14 @@
          picks that trigger. Older phones need the install-time one. -->
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
     <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
+    <!-- The BLE scanner (Maker tools). Asked for when the scanner opens.
+         Not marked neverForLocation, because Android then hides beacons
+         from the scan, and beacons are what the scanner is for. Phones
+         before Android 12 scan with the location permission above. -->
+    <uses-permission android:name="android.permission.BLUETOOTH_SCAN" />
+    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
+    <uses-feature android:name="android.hardware.bluetooth" android:required="false" />
+    <uses-feature android:name="android.hardware.bluetooth_le" android:required="false" />
     <!-- "An app opens" triggers read the app on screen. The person turns on
          usage access in the system settings from This phone; nothing reads
          it before then. -->
@@ -186,6 +194,10 @@
             </intent-filter>
         </receiver>
         <receiver android:name=".AskReceiver" android:exported="false" />
+        <!-- A place's area on the map (GeofenceBridge.kt): the location
+             manager's proximity alerts, through OmniFlow's own pending
+             intents. Not exported. -->
+        <receiver android:name=".GeofenceReceiver" android:exported="false" />
         <activity
             android:name=".AskActivity"
             android:exported="false"

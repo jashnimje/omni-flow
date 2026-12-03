@@ -11,6 +11,7 @@ Android is the only app target. The Mac runs the `omni` CLI for development and,
 - **Things beyond devices.** The phone, people, places and NFC tags are things, so presence by Wi-Fi, a scanned tag or a phone event works like any device state. The phone feeds its battery, Wi-Fi, notifications, the app in front, calls, media, the calendar, Bluetooth, the screen, Do Not Disturb, shake and face down.
 - **Automations.** Links, rules (when, only if, then, with waits, branches, groups, asks, web requests and keep steps), scenes and raw flow graphs, all compiled to one flow engine. The app edits rules as stacked blocks or as a diagram that lights up with a run. Test runs, Try as if, the run log, why a run was skipped, versions, Recently removed, conflicts and habit suggestions.
 - **Home helpers.** Houses (several homes in one engine), house modes, timers, alerts, energy from plugs that report it, lights that follow the sun, away lighting and the weather.
+- **Automation depth.** Places by GPS area beside Wi-Fi and beacons, each phone moving its own person. A sun condition that moves with the seasons. MQTT: a message trigger, a publish step and a topic browser that sends and clears kept messages. Sharing one automation as a file or text, importing one for approval, and templates saved from an automation. A security mode with arm away, arm at home, entry and exit delays, sirens and an offered arm-when-everyone-leaves automation. A home logbook, long-term history with charts and energy cost over days, weeks and months. Scheduled backups to a folder the user picks or the share sheet. The editor offers any of, not, a trigger's message, run mode and cooldown. Webhooks on the hub, with a token per webhook.
 - **The TV control centre.** Remote, apps, settings, files, a console and the screen for Android TV, and the same for a second Android phone.
 - **Boards.** One firmware for ESP32, ESP8266, Pico W and Uno, pins named at runtime, IR, 433 MHz RF and NFC readers, and flashing from the phone's USB for ESP32, ESP8266 and Uno.
 - **The hub and agents.** `omni hub` on a Mac mini with phones as clients over SSH, and `omni mcp` for AI agents at the access level the user picks, with approval for anything high risk.
@@ -21,7 +22,8 @@ Android is the only app target. The Mac runs the `omni` CLI for development and,
 These are built and pass against loopback fakes, the native virtual board or the emulator, but have not run on the real thing:
 
 - A physical board: a pin round trip over USB and Wi-Fi, an IR send a receiver decodes, an RC522 or PN532 reading real tags, and flashing from the phone.
-- An LG or Samsung TV, a Hue bridge, Home Assistant, an MQTT broker, Roku and Sonos.
+- An LG or Samsung TV, a Hue bridge, Home Assistant, an MQTT broker (rules, publish and the topic browser), Roku and Sonos.
+- GPS areas firing on a phone with the screen off, and on iOS at all. The backup folder picker and a copy with the screen off. A security alarm notification and a real siren plug. A webhook called from another device on a private network.
 - Tuya protocol 3.4 and 3.5 on a real device, and energy figures from a real plug.
 - On a phone: NFC reading and writing, the calendar, alarms, headphones, Do Not Disturb, a Wi-Fi leave and return with the phone in a pocket, and a full day of battery use.
 - The hub on a real Mac mini with launchd, Remote Login and a phone pairing on the LAN.
@@ -29,7 +31,7 @@ These are built and pass against loopback fakes, the native virtual board or the
 
 ## Planned
 
-- **Presence.** BLE scanning on the phone with scan filters, presence for several people in one place at once, and presence from a hub (a phone on the LAN, a computer idle or locked).
+- **Presence.** BLE scanning on the phone with scan filters, and presence from a hub (a phone on the LAN, a computer idle or locked).
 - **Editing.** A canvas editor for raw flow graphs, run errors worded with step names, variables picked from the ones automations use, and typed setup fields with help text.
 - **More devices.** Hue groups, scenes and push, Home Assistant push over its WebSocket, Google Cast, Matter through a sidecar, ESPHome's native API, IR learning, Wake-on-LAN and SSDP discovery for LG and Samsung TVs, and a Windows host over SSH.
 - **Boards.** Pico W flashing from the phone, over-the-air updates for ESP32 and Pico W once their security design is done, and custom sketches compiled on a computer and flashed from the phone.

@@ -564,7 +564,7 @@ const builtInDriverSources = <String, String>{
   "capabilities": [
     { "id": "home", "type": "sensor", "label": "At home", "stateJsonPath": "$.home" },
     { "id": "place", "type": "sensor", "label": "Place", "stateJsonPath": "$.place" },
-    { "id": "home_source", "type": "sensor", "label": "What decided home or away (wifi, ble, hub or manual)", "stateJsonPath": "$.homeSource" },
+    { "id": "home_source", "type": "sensor", "label": "What decided home or away (wifi, ble, gps, hub or manual)", "stateJsonPath": "$.homeSource" },
     { "id": "home_since", "type": "sensor", "label": "Home or away since", "stateJsonPath": "$.homeSince" }
   ]
 }
@@ -892,6 +892,7 @@ const builtInDriverSources = <String, String>{
   "settings": [
     { "key": "ble", "label": "Beacon: {matchName, enterDbm, exitDbm, enterDwellMs, exitDwellMs, silenceMs}", "help": "A Bluetooth beacon that marks this place, with how strong its signal must be to count as here.\nSet it in Settings, Places and people, where you can pick a beacon nearby." },
     { "key": "wifi", "label": "Wi-Fi: {ssids, bssids, required}", "help": "The Wi-Fi networks that mean you are at this place.\nSet them in Settings, Places and people, which offers the network you are on now." },
+    { "key": "geo", "label": "Area on the map: {latitude, longitude, radiusM}", "help": "A circle around this place. The phone says when it goes in or out, so you count as here from the street, before the Wi-Fi joins.\nSet it in Settings, Places and people, with a city or your current location and how wide the circle is." },
     { "key": "zone", "label": "Zone id this place answers to", "help": "The hub zone this place follows, so the hub can say who is here. Leave it empty without a hub." }
   ],
   "capabilities": [

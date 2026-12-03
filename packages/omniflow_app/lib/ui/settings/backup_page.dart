@@ -9,10 +9,11 @@ import 'package:share_plus/share_plus.dart';
 import '../../state/providers.dart';
 import '../../state/reload_home.dart';
 import '../design/design.dart';
+import 'backup_schedule.dart';
 import 'restore_flow.dart';
 import '../../api/screen_calls.dart';
 
-/// Opens Android's share sheet for a file: Save to Drive, Gmail, Files.
+/// Opens the share sheet for a file, to save or send it with any app.
 /// Tests stand in for it.
 final shareFileProvider = Provider<Future<void> Function(String path)>(
   (ref) => (path) async {
@@ -43,9 +44,16 @@ String backupFileName(DateTime now) {
 
 /// Keeps a copy of the whole home in a file, and brings one back: things,
 /// rooms, places, tags, automations and variables. Keys and passwords
-/// never go in the file, so a restored device asks for its own again.
+/// never go in the file, so a restored device asks for its own again. The
+/// automatic backup's schedule, place and status are in
+/// [AutoBackupSection].
+///
+/// With [shareNewest] (the "Your backup is ready" notification) it opens
+/// the share sheet for the newest automatic backup as it opens.
 class BackupPage extends ConsumerStatefulWidget {
-  const BackupPage({super.key});
+  const BackupPage({super.key, this.shareNewest = false});
+
+  final bool shareNewest;
 
   @override
   ConsumerState<BackupPage> createState() => _BackupPageState();
@@ -56,6 +64,29 @@ class _BackupPageState extends ConsumerState<BackupPage> {
   String? _saved;
   String? _error;
   Json? _restored;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.shareNewest) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _shareNewest());
+    }
+  }
+
+  /// Offers the newest automatic backup in the share sheet.
+  Future<void> _shareNewest() async {
+    final r = await ref.read(engineClientProvider).call(BackupCalls.autoGet);
+    if (!mounted) return;
+    final kept = r['backups'];
+    final newest = kept is List && kept.isNotEmpty && kept.first is Map
+        ? (kept.first as Map)['file']
+        : null;
+    if (newest is! String) {
+      setState(() => _error = 'There is no automatic backup to share yet.');
+      return;
+    }
+    await ref.read(shareFileProvider)(newest);
+  }
 
   /// Backs up, then offers the file to Drive or any app that takes it.
   Future<void> _exportAndShare() async {
@@ -155,9 +186,8 @@ class _BackupPageState extends ConsumerState<BackupPage> {
         OmniListRow(
           key: const ValueKey('backup-share'),
           icon: OmniIcons.upload,
-          title: 'Back up to Google Drive or another app',
-          subtitle:
-              'saves the file, then opens Share: pick Drive, Gmail, Files',
+          title: 'Back up to another app',
+          subtitle: 'saves the file, then opens Share to pick where it goes',
           onTap: _busy ? null : _exportAndShare,
         ),
         OmniListRow(
@@ -165,7 +195,7 @@ class _BackupPageState extends ConsumerState<BackupPage> {
           icon: OmniIcons.download,
           title: 'Restore from a file',
           subtitle:
-              'pick it in $backupFolder, Drive or any app. Shows what '
+              'pick it in $backupFolder or any app. Shows what '
               'changes first',
           subtitleLines: 2,
           onTap: _busy ? null : _restore,
@@ -183,6 +213,8 @@ class _BackupPageState extends ConsumerState<BackupPage> {
         if (_saved case final saved?)
           OmniBanner.info(saved, key: const ValueKey('backup-saved')),
         if (restored != null) RestoreResult(restored),
+        const SizedBox(height: OmniSpace.lg),
+        const AutoBackupSection(key: ValueKey('backup-auto')),
       ],
     );
   }

@@ -168,6 +168,53 @@ void main() {
       expect(engine.callsOf('board.describe'), hasLength(2));
     });
 
+    testWidgets('a sleeping board is asleep, not missing, and shows its '
+        'readings', (tester) async {
+      engine.devices = [
+        {
+          ...board,
+          'asleep': true,
+          'wakesAt': '2026-11-08T13:10:00Z',
+          'state': {
+            ...board['state'] as Map,
+            'bme280_temperature': 21.53,
+            'bme280_pressure': 1013.25,
+          },
+        },
+      ];
+      engine.answers['board.describe'] = {
+        'ok': true,
+        'id': 'desk',
+        'live': false,
+        'seenAt': '2026-11-08T13:00:00Z',
+        'describe': describe,
+      };
+      await pumpScreen(tester, engine, const BoardPage(id: 'desk'));
+      expect(find.byKey(const ValueKey('board-asleep')), findsOneWidget);
+      expect(find.byKey(const ValueKey('board-stale')), findsNothing);
+      expect(find.text('ESP32 · asleep'), findsOneWidget);
+      expect(find.text('Readings'), findsOneWidget);
+      expect(find.text('21.53 °C'), findsOneWidget);
+      expect(find.text('1013.25 hPa'), findsOneWidget);
+    });
+
+    testWidgets('a board with no key says once to set it up over USB '
+        'again', (tester) async {
+      const warning =
+          'This board takes commands from anyone on its Wi-Fi. Plug it in '
+          'and set it up over USB again (omni board setup) to secure it.';
+      engine.answers['board.describe'] = {
+        'ok': true,
+        'id': 'desk',
+        'live': true,
+        'describe': describe,
+        'secure': false,
+        'warnings': [warning],
+      };
+      await pumpScreen(tester, engine, const BoardPage(id: 'desk'));
+      expect(find.text(warning), findsOneWidget);
+    });
+
     testWidgets('a board with no pins says what to add', (tester) async {
       engine.devices = [
         {...board, 'settings': const <String, Object?>{}},

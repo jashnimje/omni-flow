@@ -12,6 +12,7 @@ import 'sun.dart';
 import 'aligned_times.dart' show alignedProblem, alignedWords;
 import 'hold_triggers.dart' show holdLimitMs, holdsNow, holdWords;
 import 'people_triggers.dart';
+import 'message_parts.dart';
 
 export 'rule_shorthand.dart' show RuleContext;
 
@@ -28,6 +29,41 @@ String sunTriggerLabel(Map<String, Object?> t) {
       : '$amount ${offset < 0 ? 'before' : 'after'} ${t['sun']}';
   return '$when${daysSuffix(t['days'])}';
 }
+
+/// A sun condition's window in words: "between sunset and sunrise",
+/// "between 30 min before sunset and 1 h after sunrise".
+String sunConditionWords(Map<Object?, Object?> sun) {
+  String end(String event, Object? offset) {
+    final minutes = offset is int ? offset : 0;
+    if (minutes == 0) return event;
+    final m = minutes.abs();
+    final amount = m % 60 == 0 ? '${m ~/ 60} h' : '$m min';
+    return '$amount ${minutes < 0 ? 'before' : 'after'} $event';
+  }
+
+  return 'between ${end('${sun['after']}', sun['afterOffset'])} and '
+      '${end('${sun['before']}', sun['beforeOffset'])}';
+}
+
+/// A message trigger in words, after "when": "a message arrives on
+/// home/door", "... saying "open"", "... with state.temp at 21".
+String mqttTriggerWords(Map<String, Object?> t) {
+  final match = t['payload'] is String
+      ? ' saying "${t['payload']}"'
+      : t['path'] is String
+      ? t.containsKey('value')
+            ? ' with ${t['path']} at ${_wordValue(t['value'])}'
+            : ' with ${t['path']}'
+      : '';
+  return 'a message arrives on ${t['mqtt']}$match';
+}
+
+String _wordValue(Object? v) => switch (v) {
+  true => 'on',
+  false => 'off',
+  String s => '"$s"',
+  _ => '$v',
+};
 
 /// The days of the week in order, as rules write them.
 const ruleWeekDays = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
@@ -143,6 +179,11 @@ abstract final class RuleKeys {
     // The engine: {event: engine_started}. An on trigger's `event: true`
     // is its mode, not this.
     'event',
+    // A message on a broker topic: {mqtt: "home/+/temp", broker?, payload?,
+    // path?, value?}.
+    'mqtt',
+    // A call to one of the hub's webhooks: {webhook: id}.
+    'webhook',
   ];
   static const onModes = ['event', 'change', 'crosses'];
 
@@ -159,6 +200,8 @@ abstract final class RuleKeys {
     'allOf',
     // {people: all_away | anyone_home}.
     'people',
+    // {sun: {after: sunset, before: sunrise, afterOffset?, beforeOffset?}}.
+    'sun',
   ];
   static const steps = [
     'do',
@@ -180,6 +223,8 @@ abstract final class RuleKeys {
     'math',
     'date',
     'forEach',
+    // {publish: {topic, payload?, retain?, qos?, broker?}}.
+    'publish',
   ];
 
   /// The most passes a repeat step makes, and how many it makes when it
@@ -499,6 +544,36 @@ class _Normalizer {
       }
       return {'event': map['event']};
     }
+    if (map.containsKey('mqtt')) {
+      _only(map, path, {
+        'mqtt',
+        'broker',
+        'payload',
+        'path',
+        'value',
+      }, 'a message trigger');
+      final out = {
+        'mqtt': map['mqtt'],
+        'broker': ?map['broker'],
+        'payload': ?map['payload'],
+        'path': ?map['path'],
+        if (map.containsKey('value')) 'value': map['value'],
+      };
+      final checked = IssueCollector();
+      checkMqttTrigger({...out, 'topic': map['mqtt']}, path, checked, null);
+      for (final i in checked.issues) {
+        issues.add(i.path.replaceFirst('$path.topic', '$path.mqtt'), i.message);
+      }
+      return out;
+    }
+    if (map.containsKey('webhook')) {
+      _only(map, path, {'webhook'}, 'a webhook trigger');
+      final id = map['webhook'];
+      if (id is! String || !partIdPattern.hasMatch(id)) {
+        issues.add('$path.webhook', 'must be a webhook id');
+      }
+      return {'webhook': id};
+    }
     if (map.containsKey('time')) {
       _only(map, path, {'time', 'days'}, 'a time trigger');
       final time = map['time'];
@@ -681,6 +756,9 @@ class _Normalizer {
         _only(map, path, {'not'}, 'a not');
         final inner = condition(map['not'], '$path.not');
         return inner == null ? null : {'not': inner};
+      case 'sun':
+        _only(map, path, {'sun'}, 'a sun condition');
+        return sunCondition(map['sun'], '$path.sun');
       case 'people':
         _only(map, path, {'people'}, 'a people condition');
         if (!peopleConditionKinds.contains(map['people'])) {
@@ -695,6 +773,65 @@ class _Normalizer {
         final rules = list(map[kind], '$path.$kind', condition, required: true);
         return {kind: rules};
     }
+  }
+
+  /// `{after?, before?, afterOffset?, beforeOffset?}`, with the end not
+  /// given filled in as the other sun event.
+  Map<String, Object?>? sunCondition(Object? sun, String path) {
+    if (sun is! Map) {
+      issues.add(path, 'must be {"after": "sunset", "before": "sunrise"}');
+      return null;
+    }
+    final m = Map<String, Object?>.from(sun);
+    _only(m, path, {
+      'after',
+      'before',
+      'afterOffset',
+      'beforeOffset',
+    }, 'a sun condition');
+    SunEvent? event(String key) {
+      final v = m[key];
+      if (v == null) return null;
+      final e = SunEvent.parse(v);
+      if (e == null) issues.add('$path.$key', 'must be sunrise or sunset');
+      return e;
+    }
+
+    final givenAfter = event('after');
+    final givenBefore = event('before');
+    if (m['after'] == null && m['before'] == null) {
+      issues.add(path, 'needs after, before or both');
+      return null;
+    }
+    SunEvent other(SunEvent e) =>
+        e == SunEvent.sunset ? SunEvent.sunrise : SunEvent.sunset;
+    final after =
+        givenAfter ?? (givenBefore == null ? null : other(givenBefore));
+    final before =
+        givenBefore ?? (givenAfter == null ? null : other(givenAfter));
+    if (after != null && after == before) {
+      issues.add('$path.before', 'must be the other sun event');
+    }
+    for (final key in ['afterOffset', 'beforeOffset']) {
+      final v = m[key];
+      if (v != null &&
+          (v is! int || v < -sunOffsetLimit || v > sunOffsetLimit)) {
+        issues.add(
+          '$path.$key',
+          'must be whole minutes from -$sunOffsetLimit to $sunOffsetLimit '
+              '(negative is earlier)',
+        );
+      }
+    }
+    if (after == null || before == null) return null;
+    return {
+      'sun': {
+        'after': after.name,
+        'before': before.name,
+        if (m['afterOffset'] case final int o when o != 0) 'afterOffset': o,
+        if (m['beforeOffset'] case final int o when o != 0) 'beforeOffset': o,
+      },
+    };
   }
 
   static final _topLevelStep = RegExp(r'^then\[\d+\]$');
@@ -843,6 +980,9 @@ class _Normalizer {
       case 'http':
         _only(map, path, {'http'}, 'a web request step');
         return _http(map['http'], '$path.http', issues);
+      case 'publish':
+        _only(map, path, {'publish'}, 'a publish step');
+        return _publish(map['publish'], '$path.publish', issues);
       case 'set':
         _only(map, path, {'set'}, 'a set step');
         final s = map['set'];
@@ -1353,6 +1493,41 @@ class _Compiler {
         row: row,
       );
     }
+    if (t.containsKey('mqtt')) {
+      return add(
+        id,
+        'mqtt_message',
+        _words?.trigger(t) ?? 'a message on ${t['mqtt']}',
+        {
+          'topic': t['mqtt'],
+          'broker': ?t['broker'],
+          'payload': ?t['payload'],
+          'path': ?t['path'],
+          if (t.containsKey('value')) 'value': t['value'],
+        },
+        {
+          '': path,
+          'topic': '$path.mqtt',
+          'broker': '$path.broker',
+          'payload': '$path.payload',
+          'path': '$path.path',
+          'value': '$path.value',
+        },
+        col: 0,
+        row: row,
+      );
+    }
+    if (t.containsKey('webhook')) {
+      return add(
+        id,
+        'webhook',
+        _words?.trigger(t) ?? 'the webhook ${t['webhook']} is called',
+        {'webhook': t['webhook']},
+        {'': path, 'webhook': '$path.webhook'},
+        col: 0,
+        row: row,
+      );
+    }
     if (t.containsKey('time')) {
       return add(
         id,
@@ -1499,6 +1674,20 @@ class _Compiler {
       origin[_join(at, 'is')] = '$path.people';
       return {'type': 'people', 'is': cond['people']};
     }
+    if (cond.containsKey('sun')) {
+      final sun = cond['sun'] as Map;
+      origin[_join(at, 'after')] = '$path.sun.after';
+      origin[_join(at, 'before')] = '$path.sun.before';
+      origin[_join(at, 'afterOffsetMinutes')] = '$path.sun.afterOffset';
+      origin[_join(at, 'beforeOffsetMinutes')] = '$path.sun.beforeOffset';
+      return {
+        'type': 'sun_window',
+        'after': sun['after'],
+        'before': sun['before'],
+        'afterOffsetMinutes': ?sun['afterOffset'],
+        'beforeOffsetMinutes': ?sun['beforeOffset'],
+      };
+    }
     if (cond.containsKey('not')) {
       return {
         'type': 'not',
@@ -1558,6 +1747,7 @@ class _Compiler {
           ? 'everyone is away'
           : 'anyone is home';
     }
+    if (cond['sun'] is Map) return sunConditionWords(cond['sun'] as Map);
     if (cond.containsKey('not')) {
       return 'not ${describe(cond['not'] as Map<String, Object?>)}';
     }
@@ -1805,6 +1995,13 @@ class _Compiler {
       });
       return [(id, 'out')];
     }
+    if (s.containsKey('publish')) {
+      final m = Map<String, Object?>.from(s['publish'] as Map);
+      node('mqtt_publish', 'send a message on ${m['topic']}', m, {
+        for (final k in m.keys) k: '$path.publish.$k',
+      });
+      return [(id, 'out')];
+    }
     if (s.containsKey('http')) {
       final h = Map<String, Object?>.from(s['http'] as Map);
       node(
@@ -2039,6 +2236,7 @@ const _failingSteps = {
   'set_variable',
   'speak',
   'http_request',
+  'mqtt_publish',
   'ask',
   'get_value',
   'format_text',
@@ -2098,4 +2296,23 @@ Map<String, Object?>? _http(Object? h, String at, IssueCollector issues) {
     issues.add(key.isEmpty ? '$at.headers' : '$at.headers.$key', value);
   }
   return {'http': out};
+}
+
+/// `{"publish": {"topic", "payload"?, "retain"?, "qos"?, "broker"?}}`,
+/// checked: one topic, no wildcards, QoS 0 to 2.
+Map<String, Object?>? _publish(Object? m, String at, IssueCollector issues) {
+  if (m is! Map) {
+    issues.add(at, 'must be {"topic": "home/lamp/set", "payload": "on"}');
+    return null;
+  }
+  final out = Map<String, Object?>.from(m);
+  for (final k in out.keys) {
+    if (!const {'topic', 'payload', 'retain', 'qos', 'broker'}.contains(k)) {
+      issues.add('$at.$k', 'is not part of a publish step');
+    }
+  }
+  checkMqttPublish(out, at, issues, null);
+  if (out['retain'] == false) out.remove('retain');
+  if (out['qos'] == 1) out.remove('qos');
+  return {'publish': out};
 }

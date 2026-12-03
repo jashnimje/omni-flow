@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import '../api/engine_calls.dart';
 import '../api/engine_client.dart';
 import 'notifier.dart';
+import 'place_geofences.dart';
 
 /// Feeds the phone thing from Android, inside the service so it keeps
 /// working with the screen off. Readings come from PhoneSensorsBridge.kt
@@ -27,9 +28,17 @@ class PhoneInputs {
     this._engine, {
     Stream<Object?>? readings,
     PostSettingsNotice? post,
+    PlaceGeofences? geofences,
   }) : _readings =
            readings ?? const EventChannel(channelName).receiveBroadcastStream(),
-       _post = post ?? AutomationNotifier.platformPost;
+       _post = post ?? AutomationNotifier.platformPost,
+       // The phone's own geofences come with the real readings only: a test
+       // that hands in its readings has no geofencing unless it asks.
+       geofences =
+           geofences ?? (readings == null ? PlaceGeofences(_engine) : null);
+
+  /// The geofences of places with an area on the map, or null for none.
+  final PlaceGeofences? geofences;
 
   final PostSettingsNotice _post;
 
@@ -61,6 +70,7 @@ class PhoneInputs {
   bool? _dndOn;
 
   void start() {
+    geofences?.start();
     _sub ??= _readings.listen(
       (r) => unawaited(_on(r)),
       // A phone or build without the bridge has no readings to send.
@@ -69,6 +79,7 @@ class PhoneInputs {
   }
 
   Future<void> stop() async {
+    await geofences?.stop();
     await _sub?.cancel();
     _sub = null;
   }

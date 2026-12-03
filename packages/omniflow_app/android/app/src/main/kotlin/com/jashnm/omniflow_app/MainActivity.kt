@@ -52,12 +52,14 @@ class MainActivity : FlutterActivity() {
     private val mainThread = Handler(Looper.getMainLooper())
     private var updates: AppUpdateBridge? = null
     private var uf2: Uf2DriveBridge? = null
+    private var backupFolder: BackupFolderBridge? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         val messenger = flutterEngine.dartExecutor.binaryMessenger
         updates = AppUpdateBridge(this, messenger)
         uf2 = Uf2DriveBridge(this, messenger)
+        backupFolder = BackupFolderBridge(this).also { it.attach(messenger, this) }
         takeTag(intent)?.let { tag ->
             launchReading = true
             readLive(tag) { scan ->
@@ -404,6 +406,7 @@ class MainActivity : FlutterActivity() {
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         if (uf2?.onActivityResult(requestCode, resultCode, data) == true) return
+        if (backupFolder?.onActivityResult(requestCode, resultCode, data) == true) return
         super.onActivityResult(requestCode, resultCode, data)
     }
 

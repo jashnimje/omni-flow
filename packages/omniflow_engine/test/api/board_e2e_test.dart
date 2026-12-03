@@ -113,7 +113,9 @@ void describeTests() {
     final result = await commands.describe({'id': 'desk'});
     expect(result['live'], isTrue);
     expect(result.containsKey('seenAt'), isFalse);
-    expect(result['warnings'], isEmpty);
+    // No boot pin warning; the virtual board has no key, so only that one.
+    expect(result['warnings'], boardKeyWarnings(const {'key': false}));
+    expect(result['secure'], isFalse);
     expect(result['bootPins'], isEmpty, reason: 'the host board has none');
     final describe = result['describe'] as Map<String, Object?>;
     expect(describe['board'], 'host');
@@ -148,7 +150,7 @@ void describeTests() {
       },
     });
     expect(pins['provisionError'], isNotNull);
-    expect(pins['warnings'], isEmpty);
+    expect(pins['warnings'], boardKeyWarnings(const {'key': false}));
   });
 
   test('a board never seen and offline is a timeout', () async {
@@ -721,7 +723,10 @@ void boardTests() {
         },
       },
     });
-    expect((added['provisioned'] as Map)['warnings'], isEmpty);
+    expect(
+      (added['provisioned'] as Map)['warnings'],
+      boardKeyWarnings(const {'key': false}),
+    );
     expect((added['device'] as Map)['state'], containsPair('pump', false));
     Future<Object?> level() async => (await engine.devices.sendCommand(
       'relay',
@@ -738,7 +743,7 @@ void boardTests() {
     await stateOf('relay', (s) => s['pump'] == true);
 
     final again = await ok('board.provision', {'id': 'relay'});
-    expect(again['warnings'], isEmpty);
+    expect(again['warnings'], boardKeyWarnings(const {'key': false}));
     expect(await level(), 0, reason: 'a new setup keeps it on as remembered');
     await ok('device.invoke', {
       'id': 'relay',

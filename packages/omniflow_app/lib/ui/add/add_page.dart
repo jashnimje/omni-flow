@@ -7,6 +7,7 @@ import '../../api/engine_calls.dart';
 import '../../state/device_features.dart';
 import '../../state/providers.dart';
 import '../boards/firmware_sheet.dart';
+import '../tools/tools_page.dart' show MakerToolsPage;
 import '../boards/usb_board.dart';
 import '../design/design.dart';
 import '../tags/tags_page.dart' show showAddTagSheet;
@@ -343,6 +344,18 @@ class _AddPageState extends ConsumerState<AddPage> {
                     onTap: () => showFirmwareSheet(context),
                   ),
                 ],
+                OmniListRow(
+                  key: const ValueKey('add-maker-tools'),
+                  icon: OmniIcons.handyman,
+                  title: 'Maker tools',
+                  subtitle: 'Sample programs, a serial terminal and pinouts',
+                  chevron: true,
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const MakerToolsPage(),
+                    ),
+                  ),
+                ),
                 OmniListRow(
                   key: const ValueKey('add-by-driver'),
                   icon: OmniIcons.more,

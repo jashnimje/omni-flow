@@ -420,7 +420,8 @@ class DeviceService {
     );
     try {
       return (device, await channel.send(requestFor(device)));
-    } on TransportTimeoutException {
+    } on TransportTimeoutException catch (e) {
+      if (!e.mayHaveMoved) rethrow;
       final locator = _locator;
       final stableId = device.stableId;
       // An exec host is an address the user typed, never a discovery reply.

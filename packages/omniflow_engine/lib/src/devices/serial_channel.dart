@@ -354,9 +354,16 @@ class _SerialPort {
     if (closed) throw const FileSystemException('serial port closed');
     final waiter = _waiting.putIfAbsent(id, Completer.new);
     final bytes = Uint8List.fromList(encodeNdjson(payload));
-    // A Wi-Fi password never reaches the packet inspector.
-    final shown = payload.containsKey('password')
-        ? Uint8List.fromList(encodeNdjson({...payload, 'password': '***'}))
+    // A Wi-Fi password and a board's update key never reach the packet
+    // inspector.
+    final secret = [
+      'password',
+      if (payload['cmd'] == 'key.set') 'key',
+    ].where(payload.containsKey);
+    final shown = secret.isNotEmpty
+        ? Uint8List.fromList(
+            encodeNdjson({...payload, for (final k in secret) k: '***'}),
+          )
         : bytes;
     _tap?.record(
       CapturedPacket(

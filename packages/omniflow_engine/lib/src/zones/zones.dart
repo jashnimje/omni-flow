@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import '../dag/canonical.dart';
 import '../manifest/validation.dart';
 
@@ -153,13 +155,67 @@ class WifiSettings {
       (bssid != null && bssids.contains(bssid.toLowerCase()));
 }
 
+/// A circle on the map: the phone's own geofencing (or a location fix the
+/// engine checks) says whether the phone is inside it.
+class GeoSettings {
+  const GeoSettings({
+    required this.latitude,
+    required this.longitude,
+    this.radiusM = defaultRadiusM,
+  });
+
+  static const minRadiusM = 50.0;
+  static const maxRadiusM = 5000.0;
+  static const defaultRadiusM = 150.0;
+
+  final double latitude;
+  final double longitude;
+  final double radiusM;
+
+  /// How far past the edge a fix must be before it counts as leaving, so a
+  /// phone standing on the edge does not flicker in and out: a fifth of the
+  /// radius, from 25 to 100 m.
+  double get exitMarginM => (radiusM / 5).clamp(25, 100).toDouble();
+
+  /// Metres from the centre to [latitude], [longitude], on a sphere.
+  double distanceTo(double latitude, double longitude) =>
+      geoDistanceM(this.latitude, this.longitude, latitude, longitude);
+
+  Map<String, Object?> toJson() => {
+    'latitude': latitude,
+    'longitude': longitude,
+    'radiusM': radiusM,
+  };
+}
+
+/// The great-circle distance in metres between two points.
+double geoDistanceM(double lat1, double lon1, double lat2, double lon2) {
+  const earthM = 6371000.0;
+  double rad(double d) => d * math.pi / 180;
+  final dLat = rad(lat2 - lat1);
+  final dLon = rad(lon2 - lon1);
+  final a =
+      math.pow(math.sin(dLat / 2), 2) +
+      math.cos(rad(lat1)) *
+          math.cos(rad(lat2)) *
+          math.pow(math.sin(dLon / 2), 2);
+  return 2 * earthM * math.asin(math.min(1, math.sqrt(a)));
+}
+
 class ZoneSpec {
-  const ZoneSpec({required this.id, required this.name, this.ble, this.wifi});
+  const ZoneSpec({
+    required this.id,
+    required this.name,
+    this.ble,
+    this.wifi,
+    this.geo,
+  });
 
   final String id;
   final String name;
   final BleSettings? ble;
   final WifiSettings? wifi;
+  final GeoSettings? geo;
 
   Map<String, Object?> toJson() => {
     'id': id,
@@ -181,6 +237,7 @@ class ZoneSpec {
         if (wifi!.awayAfter != WifiSettings.defaultAwayAfter)
           'awayAfterMs': wifi!.awayAfter.inMilliseconds,
       },
+    if (geo != null) 'geo': geo!.toJson(),
   };
 
   /// A place may have no input yet ([requireInput] false), and then is
@@ -257,13 +314,49 @@ class ZoneSpec {
         issues.add(r'$.wifi', 'needs ssids or bssids');
       }
     }
-    if (requireInput && ble == null && wifi == null && rawBle == null) {
-      issues.add(r'$', 'a zone needs a ble or wifi input');
+    GeoSettings? geo;
+    final rawGeo = issues.optionalMap(map, 'geo', r'$');
+    if (rawGeo != null) {
+      double? n(String k, num min, num max, String what) {
+        final v = rawGeo[k];
+        if (v is! num || !v.isFinite || v < min || v > max) {
+          issues.add('\$.geo.$k', 'must be $what');
+          return null;
+        }
+        return v.toDouble();
+      }
+
+      final lat = n('latitude', -90, 90, 'a latitude from -90 to 90');
+      final lon = n('longitude', -180, 180, 'a longitude from -180 to 180');
+      final radius = rawGeo['radiusM'] == null
+          ? GeoSettings.defaultRadiusM
+          : n(
+              'radiusM',
+              GeoSettings.minRadiusM,
+              GeoSettings.maxRadiusM,
+              'metres from ${GeoSettings.minRadiusM.round()} to '
+                  '${GeoSettings.maxRadiusM.round()}',
+            );
+      for (final k in rawGeo.keys) {
+        if (!const {'latitude', 'longitude', 'radiusM'}.contains(k)) {
+          issues.add('\$.geo.$k', 'is not a key of geo');
+        }
+      }
+      if (lat != null && lon != null && radius != null) {
+        geo = GeoSettings(latitude: lat, longitude: lon, radiusM: radius);
+      }
+    }
+    if (requireInput &&
+        ble == null &&
+        wifi == null &&
+        rawBle == null &&
+        rawGeo == null) {
+      issues.add(r'$', 'a zone needs a ble, wifi or geo input');
     }
     if (issues.hasIssues || id == null) {
       throw ValidationException('zone ${id ?? ''}'.trim(), issues.issues);
     }
-    return ZoneSpec(id: id, name: name ?? id, ble: ble, wifi: wifi);
+    return ZoneSpec(id: id, name: name ?? id, ble: ble, wifi: wifi, geo: geo);
   }
 }
 
@@ -272,7 +365,10 @@ class ZoneSpec {
 ///
 /// A zone with a BLE input is entered when its beacon is present and, when
 /// its Wi-Fi input is required, the Wi-Fi matches. A zone with only Wi-Fi is
-/// entered while the Wi-Fi matches.
+/// entered while the Wi-Fi matches. A zone with a geo circle is also inside
+/// while the phone is inside the circle, whatever its Wi-Fi and BLE say, so
+/// the phone counts as there from the street before it joins the Wi-Fi, and
+/// stays there on a weak Wi-Fi spot.
 class ZoneTracker {
   ZoneTracker(Iterable<ZoneSpec> zones) {
     update(zones);
@@ -293,6 +389,7 @@ class ZoneTracker {
       _ble.remove(id);
       _inside.remove(id);
       _wifiLostAt.remove(id);
+      _geoInside.remove(id);
     }
     for (final z in next.values) {
       if (_zones.containsKey(z.id)) continue;
@@ -305,6 +402,10 @@ class ZoneTracker {
   final _zones = <String, ZoneSpec>{};
   final _ble = <String, BleTracker>{};
   final _inside = <String, bool>{};
+
+  /// Whether the phone is inside each geo circle, as the last geofence
+  /// report or location fix said. Missing is outside.
+  final _geoInside = <String, bool>{};
   bool _wifiKnown = false;
   String? _ssid;
   String? _bssid;
@@ -319,6 +420,7 @@ class ZoneTracker {
       if (!was || !_zones.containsKey(id)) continue;
       _inside[id] = true;
       _ble[id]?.assumePresent(at);
+      if (_zones[id]!.geo != null) _geoInside[id] = true;
     }
   }
 
@@ -375,6 +477,53 @@ class ZoneTracker {
     return [for (final z in _zones.values) ...?_apply(z.id, null, at)];
   }
 
+  /// The phone's own geofence for [zoneId] said it [entered] or left. A
+  /// zone with no geo circle ignores it.
+  List<ZoneChange> geofence(String zoneId, bool entered, DateTime at) {
+    if (_zones[zoneId]?.geo == null) return const [];
+    _geoInside[zoneId] = entered;
+    return _apply(zoneId, null, at) ?? const [];
+  }
+
+  /// A location fix: each geo circle is entered once the fix is inside it,
+  /// and left once it is past the edge by the circle's exit margin. A fix
+  /// whose [accuracyM] is wider than a circle says nothing about it.
+  List<ZoneChange> location(
+    double latitude,
+    double longitude,
+    DateTime at, {
+    double? accuracyM,
+  }) => [
+    for (final z in _zones.values)
+      if (z.geo case final geo?)
+        if (accuracyM == null || accuracyM <= geo.radiusM)
+          ...?_geoFix(z.id, geo, geo.distanceTo(latitude, longitude), at),
+  ];
+
+  List<ZoneChange>? _geoFix(
+    String zoneId,
+    GeoSettings geo,
+    double distance,
+    DateTime at,
+  ) {
+    final was = _geoInside[zoneId] ?? false;
+    final now = was
+        ? distance <= geo.radiusM + geo.exitMarginM
+        : distance <= geo.radiusM;
+    if (now == was) return null;
+    _geoInside[zoneId] = now;
+    return _apply(zoneId, null, at);
+  }
+
+  /// Whether the phone is inside [zoneId]'s geo circle.
+  bool isInsideGeo(String zoneId) => _geoInside[zoneId] ?? false;
+
+  /// The zones with a geo circle, for the phone to register geofences for.
+  List<ZoneSpec> get geoZones => [
+    for (final z in _zones.values)
+      if (z.geo != null) z,
+  ];
+
   List<ZoneChange>? _apply(
     String zoneId,
     ZoneTransition? bleChange,
@@ -382,15 +531,17 @@ class ZoneTracker {
   ) {
     final zone = _zones[zoneId]!;
     final wifiOk = zone.wifi == null || _wifiHolds(zone, at);
-    final bool nowInside;
+    final bool radioInside;
     if (zone.ble == null && zone.wifi == null) {
-      nowInside = false;
+      radioInside = false;
     } else if (zone.ble != null) {
       final blePresent = _ble[zoneId]!.isPresent;
-      nowInside = blePresent && (zone.wifi?.required != true || wifiOk);
+      radioInside = blePresent && (zone.wifi?.required != true || wifiOk);
     } else {
-      nowInside = wifiOk;
+      radioInside = wifiOk;
     }
+    final nowInside =
+        radioInside || (zone.geo != null && (_geoInside[zoneId] ?? false));
     if (nowInside == _inside[zoneId]) return null;
     _inside[zoneId] = nowInside;
     return [

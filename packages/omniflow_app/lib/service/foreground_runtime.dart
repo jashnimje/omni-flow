@@ -10,6 +10,7 @@ import 'package:path_provider/path_provider.dart';
 import '../api/engine_client.dart';
 import '../startup.dart';
 import '../state/providers.dart' show errorMessage;
+import 'backup_folder.dart';
 import 'engine_host.dart';
 import 'engine_owner.dart';
 import 'engine_link.dart';
@@ -24,6 +25,7 @@ import 'phone_actions.dart';
 import 'phone_inputs.dart';
 import 'service_engine_client.dart';
 import 'service_power.dart';
+import 'bluetooth_links.dart';
 import 'usb_links.dart';
 
 /// The id of the notification's Stop button.
@@ -261,6 +263,7 @@ void startOmniService() => FlutterForegroundTask.setTaskHandler(
     stopService: FlutterForegroundTask.stopService,
     inputs: PhoneInputs.new,
     actions: PhoneActionRunner.new,
+    backups: BackupCopier.new,
     owner: EngineOwner(),
     power: servicePowerFor,
     notice: PluginServiceNotice(),
@@ -306,7 +309,7 @@ Future<Started> _openPhoneEngine() async {
     home: home,
     secrets: SecureStorageSecretStore(),
     tap: PacketTap(),
-    serialLinks: UsbLinks(),
+    serialLinks: PhoneSerialLinks(UsbLinks(), BluetoothLinks()),
   );
   await takeBackHubHome(started.client, home);
   if (started.client case final InProcessEngineClient client) {
@@ -443,6 +446,7 @@ class OmniTaskHandler extends TaskHandler {
     MulticastLock? lock,
     this.inputs,
     this.actions,
+    this.backups,
     this.owner,
     this.power,
     this.notice,
@@ -461,6 +465,12 @@ class OmniTaskHandler extends TaskHandler {
   final PhoneActionRunner Function(EngineClient engine)? actions;
   PhoneActionRunner? _actions;
   AutomationNotifier? _notifier;
+
+  /// Copies each automatic backup to the folder the user picked, or offers
+  /// it to share, from the phone's own engine. Null in tests and in hub
+  /// mode, where the hub keeps its own backups.
+  final BackupCopier Function(EngineClient engine)? backups;
+  BackupCopier? _backups;
 
   /// Holds off opening while a task this one replaced still has the
   /// engine. Null for a lone handler (tests).
@@ -526,6 +536,9 @@ class OmniTaskHandler extends TaskHandler {
     _host.attach(client, hubError: started.hubError);
     _inputs = inputs?.call(client)?..start();
     _actions = actions?.call(client)?..start();
+    if (client is InProcessEngineClient) {
+      _backups = backups?.call(client)?..start();
+    }
     final notifier = _notifier = AutomationNotifier(
       client,
       shows: client is HubEngineClient ? client.showsOnThisPhone : null,
@@ -637,6 +650,7 @@ class OmniTaskHandler extends TaskHandler {
       await _inputs?.stop();
       await _actions?.stop();
       await _notifier?.stop();
+      await _backups?.stop();
       await _host.stop(
         isTimeout
             ? 'Android stopped the service at its time limit'

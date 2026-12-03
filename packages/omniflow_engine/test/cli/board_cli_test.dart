@@ -323,4 +323,95 @@ void main() {
       );
     },
   );
+
+  test('scan, sensor, button and sleep reach a board\'s parts', () async {
+    final b = await VirtualBoard.start(
+      node: 'lab_board',
+      pty: true,
+      udp: true,
+      helloEveryMs: 60000,
+    );
+    boards.add(b);
+    final engine = await OmniEngine.open(home: home, secrets: secrets);
+    try {
+      final added = await engine.handle('device.add', {
+        'id': 'lab',
+        'driver': 'omniflow_board',
+        'host': '127.0.0.1',
+        'port': b.udpPort,
+      });
+      expect(added['ok'], isTrue, reason: '$added');
+    } finally {
+      await engine.close();
+    }
+    var (code, out) = await omni([
+      'board',
+      'periph',
+      b.tty!,
+      'ws2812',
+      '--pin',
+      'data=5',
+      '--count',
+      '12',
+    ]);
+    expect(code, 0, reason: '$out');
+    expect(out['periph'], [
+      {
+        'type': 'ws2812',
+        'pins': {'data': 5},
+        'count': 12,
+      },
+    ]);
+    (code, out) = await omni([
+      'board',
+      'periph',
+      b.tty!,
+      'sht3x',
+      '--address',
+      '0x45',
+    ]);
+    expect((out['periph'] as List).last, containsPair('address', 69));
+    (code, out) = await omni(['board', 'scan', 'lab']);
+    expect(code, 0, reason: '$out');
+    expect((out['found'] as List).first, {'address': 35, 'part': 'bh1750'});
+    (code, out) = await omni([
+      'board',
+      'sensor',
+      'lab',
+      'sht3x',
+      '--every',
+      '5',
+    ]);
+    expect(out['every'], 5);
+    (code, out) = await omni([
+      'board',
+      'button',
+      'lab',
+      'fan_on',
+      '--code',
+      '{"kind":"rf","code":5393,"bits":24}',
+    ]);
+    expect(code, 0, reason: '$out');
+    expect(out['buttons'], {
+      'fan_on': {'kind': 'rf', 'code': 5393, 'bits': 24, 'protocol': 1},
+    });
+    (code, out) = await omni(['board', 'button', 'lab', 'fan_on', '--remove']);
+    expect(out['buttons'], isEmpty);
+    (code, out) = await omni([
+      'board',
+      'sleep',
+      b.tty!,
+      '--minutes',
+      '30',
+      '--awake',
+      '20',
+    ]);
+    expect(out['sleep'], {'minutes': 30, 'pin': -1, 'level': 0, 'awake': 20});
+    (code, out) = await omni(['board', 'sleep', b.tty!, '--minutes', '0']);
+    expect(out['sleep'], isNull);
+    await expectLater(
+      omni(['board', 'update', 'lab']),
+      throwsA(isA<UsageException>()),
+    );
+  });
 }

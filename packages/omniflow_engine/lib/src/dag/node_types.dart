@@ -5,8 +5,9 @@ import '../template/template_renderer.dart';
 import 'aligned_times.dart' show checkAlignedInterval;
 import 'event_match.dart';
 import 'hold_triggers.dart' show checkHeldOn;
+import 'message_parts.dart';
 import 'people_triggers.dart';
-import 'sun.dart' show sunOffsetLimit;
+import 'sun.dart' show SunEvent, sunOffsetLimit;
 import 'web_request.dart' show webAddressProblem, webHeaderProblems, webMethods;
 
 enum NodeCategory { trigger, condition, gate, transformer, flowControl, action }
@@ -22,7 +23,17 @@ class FlowReferences {
     this.eventsOf = _unknown,
     this.homeLocationSet,
     this.people,
+    this.mqttBrokers,
+    this.webhooks,
   });
+
+  /// The MQTT brokers a message trigger or publish step may name. Null when
+  /// the caller does not know, and then only the shape is checked.
+  final Set<String>? mqttBrokers;
+
+  /// The webhooks a webhook trigger may name. Null when the caller does
+  /// not know.
+  final Set<String>? webhooks;
 
   /// The person things, for a notify or ask step's `to`. Null when the
   /// caller does not know, and then only the shape is checked.
@@ -119,6 +130,13 @@ final Map<String, NodeType> builtInNodeTypes = {
     }),
     // Once, when the engine starts running automations.
     NodeType('engine_started', NodeCategory.trigger, ['out'], (_, _, _, _) {}),
+    // A message on a broker topic, and a call to one of the hub's webhooks.
+    NodeType('mqtt_message', NodeCategory.trigger, [
+      'out',
+    ], (c, p, i, r) => checkMqttTrigger(c, p, i, r.mqttBrokers)),
+    NodeType('webhook', NodeCategory.trigger, [
+      'out',
+    ], (c, p, i, r) => checkWebhookTrigger(c, p, i, r.webhooks)),
     NodeType('people', NodeCategory.condition, [
       'true',
       'false',
@@ -129,7 +147,13 @@ final Map<String, NodeType> builtInNodeTypes = {
         'true',
         'false',
       ], (c, p, i, r) => checkRule({...c, 'type': composite}, p, i, r)),
-    for (final simple in ['not', 'time_window', 'compare', 'days'])
+    for (final simple in [
+      'not',
+      'time_window',
+      'compare',
+      'days',
+      'sun_window',
+    ])
       NodeType(simple, NodeCategory.condition, [
         'true',
         'false',
@@ -267,6 +291,15 @@ final Map<String, NodeType> builtInNodeTypes = {
         i.add(key.isEmpty ? '$p.headers' : '$p.headers.$key', value);
       }
       _as(c, p, i);
+      _templates(c, p, i);
+    }),
+    NodeType('mqtt_publish', NodeCategory.action, ['out', 'error'], (
+      c,
+      p,
+      i,
+      r,
+    ) {
+      checkMqttPublish(c, p, i, r.mqttBrokers);
       _templates(c, p, i);
     }),
     NodeType('speak', NodeCategory.action, ['out', 'error'], (c, p, i, _) {
@@ -488,6 +521,16 @@ void checkRule(Object? rule, String p, IssueCollector i, FlowReferences r) {
       _dayList(c, 'days', p, i, required: true);
     case 'people':
       _oneOf(c, 'is', peopleConditionKinds, p, i);
+    case 'sun_window':
+      _oneOf(c, 'after', ['sunrise', 'sunset'], p, i);
+      _oneOf(c, 'before', ['sunrise', 'sunset'], p, i);
+      if (c['after'] == c['before'] && SunEvent.parse(c['after']) != null) {
+        i.add('$p.before', 'must be the other sun event');
+      }
+      for (final k in ['afterOffsetMinutes', 'beforeOffsetMinutes']) {
+        i.optionalInt(c, k, p, min: -sunOffsetLimit, max: sunOffsetLimit);
+      }
+      if (r.homeLocationSet == false) i.add(p, homeLocationMissing);
     case 'compare':
       _oneOf(c, 'op', compareOps, p, i);
       _value(c['left'], '$p.left', i, r);

@@ -624,3 +624,174 @@ List<String> genericWiringLines(PinPart part, int gpio) => [
       BoardEnd.signal => 'GPIO $gpio',
     }}',
 ];
+
+/// Espressif ESP32-C3-DevKitM-1, USB at the bottom: J1 on the left and J3
+/// on the right, each 1 to 15 from the top. GPIO 11 (the flash supply) and
+/// 12 to 17 (the flash) are not on the headers.
+final esp32C3DevKitM1 = BoardMap(
+  id: 'esp32c3',
+  name: 'ESP32-C3 DevKitM-1',
+  logicVolts: 3.3,
+  naming: PinNaming.sides,
+  usbAtTop: false,
+  source:
+      'Espressif ESP32-C3-DevKitM-1 user guide, header blocks J1 and J3 and '
+      'pin layout (docs.espressif.com, esp-dev-kits/esp32c3/esp32-c3-devkitm-1)',
+  left: [
+    const HeaderPin(1, 'GND', use: _g),
+    const HeaderPin(2, '3V3', use: HeaderUse.threeVolt),
+    const HeaderPin(3, '3V3', use: HeaderUse.threeVolt),
+    _io(4, 2),
+    _io(5, 3),
+    const HeaderPin(6, 'GND', use: _g),
+    const HeaderPin(7, 'RST'),
+    const HeaderPin(8, 'GND', use: _g),
+    _io(9, 0),
+    _io(10, 1),
+    _io(11, 10),
+    const HeaderPin(12, 'GND', use: _g),
+    const HeaderPin(13, '5V', use: HeaderUse.fiveVolt),
+    const HeaderPin(14, '5V', use: HeaderUse.fiveVolt),
+    const HeaderPin(15, 'GND', use: _g),
+  ],
+  right: [
+    const HeaderPin(1, 'GND', use: _g),
+    const HeaderPin(2, 'TX', gpio: 21),
+    const HeaderPin(3, 'RX', gpio: 20),
+    const HeaderPin(4, 'GND', use: _g),
+    _io(5, 9),
+    _io(6, 8),
+    const HeaderPin(7, 'GND', use: _g),
+    _io(8, 7),
+    _io(9, 6),
+    _io(10, 5),
+    _io(11, 4),
+    const HeaderPin(12, 'GND', use: _g),
+    _io(13, 18),
+    _io(14, 19),
+    const HeaderPin(15, 'GND', use: _g),
+  ],
+  // 2, 8 and 9 set how it boots (8 also drives the RGB LED), 12 to 17 are
+  // the flash, 18 and 19 the chip's own USB and 20 and 21 the serial port.
+  avoid: {2, 8, 9, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21},
+  // The ADC pins come last, so they stay free for an analog part.
+  digital: [10, 7, 6, 5, 4, 3, 1, 0],
+  // ADC1 is GPIO 0 to 4. GPIO 5 is on ADC2, which Wi-Fi shares, and 2 is a
+  // boot pin.
+  analog: [4, 3, 0, 1],
+);
+
+/// LOLIN (WEMOS) D1 mini (ESP8266), USB at the bottom: 8 pins a side, RST
+/// and TX at the top.
+final d1Mini = BoardMap(
+  id: 'd1_mini',
+  name: 'D1 mini',
+  logicVolts: 3.3,
+  naming: PinNaming.sides,
+  usbAtTop: false,
+  source:
+      'LOLIN D1 mini pin table and V4.0.0 pinout (wemos.cc, en/latest/d1/'
+      'd1_mini.html and d1_mini_3.1.0.html)',
+  left: [
+    const HeaderPin(1, 'RST'),
+    // The firmware reads A0 as GPIO 17. It takes up to 3.2 V.
+    const HeaderPin(2, 'A0', gpio: 17),
+    const HeaderPin(3, 'D0', gpio: 16),
+    const HeaderPin(4, 'D5', gpio: 14),
+    const HeaderPin(5, 'D6', gpio: 12),
+    const HeaderPin(6, 'D7', gpio: 13),
+    const HeaderPin(7, 'D8', gpio: 15),
+    const HeaderPin(8, '3V3', use: HeaderUse.threeVolt),
+  ],
+  right: [
+    const HeaderPin(1, 'TX', gpio: 1),
+    const HeaderPin(2, 'RX', gpio: 3),
+    const HeaderPin(3, 'D1', gpio: 5),
+    const HeaderPin(4, 'D2', gpio: 4),
+    const HeaderPin(5, 'D3', gpio: 0),
+    const HeaderPin(6, 'D4', gpio: 2),
+    const HeaderPin(7, 'GND', use: _g),
+    const HeaderPin(8, '5V', use: HeaderUse.fiveVolt),
+  ],
+  // D3 (0), D4 (2, also the on-board LED) and D8 (15) set how it boots,
+  // TX (1) and RX (3) are the USB serial port and 6 to 11, not on the
+  // headers, are the flash.
+  avoid: {0, 1, 2, 3, 6, 7, 8, 9, 10, 11, 15},
+  digital: [14, 12, 13, 5, 4, 16],
+  analog: [17],
+);
+
+/// Arduino Nano (ATmega328P) seen from above as on its official pinout,
+/// USB at the top: D13, power and the analog pins down the left, D12 to D0
+/// down the right.
+final arduinoNano = BoardMap(
+  id: 'nano',
+  name: 'Arduino Nano',
+  logicVolts: 5,
+  naming: PinNaming.printed,
+  usbAtTop: true,
+  source:
+      'Arduino Nano full pinout, A000005 (docs.arduino.cc, '
+      'resources/pinouts/A000005-full-pinout.pdf)',
+  left: [
+    _d(1, 13),
+    const HeaderPin(2, '+3V3', use: HeaderUse.threeVolt),
+    const HeaderPin(3, 'AREF'),
+    _a(4, 0),
+    _a(5, 1),
+    _a(6, 2),
+    _a(7, 3),
+    _a(8, 4),
+    _a(9, 5),
+    // A6 and A7 read analog only. They have no digital pin number, so they
+    // take the next two after A5: 20 and 21.
+    _a(10, 6),
+    _a(11, 7),
+    const HeaderPin(12, '+5V', use: HeaderUse.fiveVolt),
+    const HeaderPin(13, 'RESET'),
+    const HeaderPin(14, 'GND', use: _g),
+    const HeaderPin(15, 'VIN'),
+  ],
+  right: [
+    _d(1, 12),
+    _d(2, 11),
+    _d(3, 10),
+    _d(4, 9),
+    _d(5, 8),
+    _d(6, 7),
+    _d(7, 6),
+    _d(8, 5),
+    _d(9, 4),
+    _d(10, 3),
+    _d(11, 2),
+    const HeaderPin(12, 'GND', use: _g),
+    const HeaderPin(13, 'RESET'),
+    _d(14, 0),
+    _d(15, 1),
+  ],
+  // 0 and 1 are the USB serial port and 13 has the on-board LED.
+  avoid: {0, 1, 13},
+  digital: [2, 4, 7, 8, 12, 3, 5, 6, 9, 10, 11],
+  // A4 and A5 (18, 19) are the I2C pins, so they come last.
+  analog: [14, 15, 16, 17, 20, 21, 18, 19],
+  // The Servo library takes Timer1, so 9 and 10 offer no servo.
+  servo: [5, 6, 3, 2, 4, 7, 8, 11, 12],
+);
+
+/// Raspberry Pi Pico 2 W: the Pico W's 40 pins, pin for pin, with the same
+/// GP23, 24, 25 and 29 kept for the radio. What differs is the chip: an
+/// RP2350 with 520 kB of RAM and 4 MB of flash in place of the RP2040.
+final pico2W = BoardMap(
+  id: 'pico2_w',
+  name: 'Pico 2 W',
+  logicVolts: 3.3,
+  naming: PinNaming.numbered,
+  usbAtTop: true,
+  source:
+      'Raspberry Pi Pico 2 W datasheet and pinout diagram (raspberrypi.com, '
+      'documentation/microcontrollers/images/pico2w-pinout.svg)',
+  left: picoW.left,
+  right: picoW.right,
+  digital: picoW.digital,
+  analog: picoW.analog,
+);

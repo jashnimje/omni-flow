@@ -27,6 +27,7 @@ Future<RuleStep?> editStep(
   MathStep() => mathForm(context, current: step, tokens: tokens),
   DateStep() => dateForm(context, step),
   ForEachStep() => forEachForm(context, words, current: step, tokens: tokens),
+  PublishStep() => publishForm(context, step, tokens),
   _ => null,
 };
 

@@ -3,6 +3,7 @@ import '../manifest/driver_manifest.dart';
 import '../manifest/driver_registry.dart';
 import '../manifest/param_spec.dart';
 import '../manifest/validation.dart';
+import '../transports/udp_transport.dart' show TransportTimeoutException;
 import 'channels.dart';
 import 'device.dart';
 import 'wiz_pilot.dart' show isWizPilot, wizManifestFor;
@@ -304,11 +305,84 @@ List<BoardPin> boardPinsOf(Device device, DriverManifest manifest) =>
       )
     : const [];
 
+/// The secret a board's update key is kept under, by its node name. The
+/// key is set on the board over USB by `board.setup`, and an update is
+/// signed with it.
+String boardKeySecret(String node) => 'board/${node.toLowerCase()}/key';
+
+/// The setting a board that sleeps keeps its minutes between wakes in,
+/// from its describe.
+const boardSleepSetting = 'sleepMinutes';
+
+/// The setting that says how often each sensor reads, in seconds by type:
+/// `{"bme280": 300}`. Sent to the board each time it is set up.
+const boardSensorEverySetting = 'sensorEvery';
+
 /// The event a board raises when its NFC reader sees a tag, `{uid}`.
 const boardNfcEvent = 'nfc.scanned';
 
-/// The peripheral types firmware 3 knows: `periph.set` takes these.
-const boardPeriphTypes = ['ir', 'rf', 'nfc_rc522', 'nfc_pn532'];
+/// The peripheral types the firmware knows: `periph.set` takes these. A
+/// board's describe says which its build has (`periphTypes`): the Uno has
+/// no PN532, I2C sensors, LED strip or receivers.
+const boardPeriphTypes = [
+  'ir',
+  'rf',
+  'nfc_rc522',
+  'nfc_pn532',
+  'dht22',
+  'ds18b20',
+  'bme280',
+  'sht3x',
+  'aht20',
+  'bh1750',
+  'ws2812',
+  'ir_rx',
+  'rf_rx',
+];
+
+/// What each sensor type reads, as its `sensor` line names the values.
+const boardSensorReadings = {
+  'dht22': ['temperature', 'humidity'],
+  'ds18b20': ['temperature'],
+  'bme280': ['temperature', 'humidity', 'pressure'],
+  'sht3x': ['temperature', 'humidity'],
+  'aht20': ['temperature', 'humidity'],
+  'bh1750': ['lux'],
+};
+
+/// The unit of each reading: degrees C, percent, hectopascals and lux.
+const boardReadingUnits = {
+  'temperature': '°C',
+  'humidity': '%',
+  'pressure': 'hPa',
+  'lux': 'lx',
+};
+
+/// The device state key a sensor's reading is kept under, such as
+/// `bme280_pressure`, so two sensors that both read temperature keep
+/// their own values.
+String sensorStateKey(String type, String reading) => '${type}_$reading';
+
+/// The state a board's `sensor` line sets: each reading under its
+/// [sensorStateKey]. Empty for a line that reports an error or names no
+/// sensor type.
+Map<String, Object?> sensorStateOf(Map<String, Object?> line) {
+  final type = line['type'];
+  final readings = boardSensorReadings[type];
+  if (readings == null || line['error'] != null) return const {};
+  return {
+    for (final r in readings)
+      if (line[r] is num) sensorStateKey(type as String, r): line[r],
+  };
+}
+
+/// The effects an LED strip runs.
+const boardLedEffects = ['solid', 'rainbow', 'breathe', 'chase'];
+
+/// The events a board's receivers raise: `{protocol, ...}` for IR, `{code,
+/// bits, protocol, pulse}` for 433 MHz.
+const boardIrEvent = 'ir.received';
+const boardRfEvent = 'rf.received';
 
 bool _isNfcReader(Object? type) => type == 'nfc_rc522' || type == 'nfc_pn532';
 
@@ -352,10 +426,12 @@ DriverManifest? manifestFor(DriverRegistry registry, Device device) {
     null => true,
     final type => (periph as List).contains(type),
   };
+  final types = periph is List ? periph : const [];
+  final buttons = boardButtonsOf(device);
   return base.withCapabilities(keep: periph is List ? offered : null, [
     for (final p in pins) p.capability,
     for (final p in pins) ...p.events,
-    if (periph is List && periph.any(_isNfcReader))
+    if (types.any(_isNfcReader))
       const CapabilitySpec(
         id: boardNfcEvent,
         type: CapabilityType.event,
@@ -363,7 +439,387 @@ DriverManifest? manifestFor(DriverRegistry registry, Device device) {
         params: {},
         command: null,
       ),
+    for (final type in types) ...periphCapabilities('$type'),
+    for (final b in buttons) b.capability,
+    for (final b in buttons)
+      if (types.contains(b.kind == 'ir' ? 'ir_rx' : 'rf_rx')) b.event,
   ]);
+}
+
+/// What a peripheral adds to its board: a sensor's readings, an LED
+/// strip's controls, a receiver's event.
+List<CapabilitySpec> periphCapabilities(String type) {
+  final readings = boardSensorReadings[type];
+  if (readings != null) {
+    return [
+      for (final r in readings)
+        CapabilitySpec(
+          id: sensorStateKey(type, r),
+          type: CapabilityType.sensor,
+          label:
+              '${r[0].toUpperCase()}${r.substring(1)} '
+              '(${boardReadingUnits[r]}, ${type.toUpperCase()})',
+          params: const {},
+          command: null,
+          stateJsonPath: '\$.${sensorStateKey(type, r)}',
+        ),
+    ];
+  }
+  const rgb = {
+    'r': ParamSpec(type: ParamType.number, integer: true, min: 0, max: 255),
+    'g': ParamSpec(type: ParamType.number, integer: true, min: 0, max: 255),
+    'b': ParamSpec(type: ParamType.number, integer: true, min: 0, max: 255),
+  };
+  return switch (type) {
+    'ws2812' => const [
+      CapabilitySpec(
+        id: 'led',
+        type: CapabilityType.toggle,
+        label: 'LED strip',
+        params: {'value': ParamSpec(type: ParamType.boolean)},
+        command: {'cmd': 'led.power', 'value': '{{value}}'},
+        stateJsonPath: r'$.led',
+      ),
+      CapabilitySpec(
+        id: 'led_color',
+        type: CapabilityType.colorRgb,
+        label: 'LED strip colour',
+        params: rgb,
+        command: {'cmd': 'led.fill', 'r': '{{r}}', 'g': '{{g}}', 'b': '{{b}}'},
+      ),
+      CapabilitySpec(
+        id: 'led_brightness',
+        type: CapabilityType.level,
+        label: 'LED strip brightness',
+        params: {
+          'value': ParamSpec(
+            type: ParamType.number,
+            integer: true,
+            min: 0,
+            max: 100,
+            unit: '%',
+          ),
+        },
+        command: {'cmd': 'led.brightness', 'value': '{{value}}'},
+        stateJsonPath: r'$.led_brightness',
+      ),
+      CapabilitySpec(
+        id: 'led_effect',
+        type: CapabilityType.action,
+        label: 'LED strip effect',
+        params: {
+          'name': ParamSpec(
+            type: ParamType.enumeration,
+            values: boardLedEffects,
+          ),
+          'speed': ParamSpec(
+            type: ParamType.number,
+            integer: true,
+            min: 1,
+            max: 100,
+            optional: true,
+          ),
+        },
+        command: {
+          'cmd': 'led.effect',
+          'name': '{{name}}',
+          'speed': '{{speed|50}}',
+        },
+      ),
+      CapabilitySpec(
+        id: 'led_pixel',
+        type: CapabilityType.action,
+        label: 'Set one LED',
+        params: {
+          'index': ParamSpec(
+            type: ParamType.number,
+            integer: true,
+            min: 0,
+            max: 299,
+          ),
+          ...rgb,
+        },
+        command: {
+          'cmd': 'led.pixel',
+          'index': '{{index}}',
+          'r': '{{r}}',
+          'g': '{{g}}',
+          'b': '{{b}}',
+        },
+      ),
+    ],
+    'ir_rx' => const [
+      CapabilitySpec(
+        id: boardIrEvent,
+        type: CapabilityType.event,
+        label: 'IR code received',
+        params: {},
+        command: null,
+      ),
+    ],
+    'rf_rx' => const [
+      CapabilitySpec(
+        id: boardRfEvent,
+        type: CapabilityType.event,
+        label: '433 MHz code received',
+        params: {},
+        command: null,
+      ),
+    ],
+    _ => const [],
+  };
+}
+
+/// The capability ids [periphCapabilities] gives every type, which a pin
+/// or a saved button may not take.
+final boardPartCapabilityIds = {
+  for (final type in boardPeriphTypes)
+    for (final c in periphCapabilities(type)) c.id,
+};
+
+/// A code learned from a remote and saved on its board under a name, from
+/// the board's `buttons` setting:
+///
+///     "tv_power": {"kind": "ir", "protocol": "NEC", "address": 4, "command": 8}
+///     "fan_on": {"kind": "rf", "code": 5393, "bits": 24, "protocol": 1}
+///
+/// IR protocols are NEC (address, command), SONY (code, bits), RC5
+/// (address, command) and raw (raw, the marks and spaces in us as
+/// "9000,4500,...", with khz). Each button is an action that sends its code,
+/// and, on a board with that receiver, a `<name>.received` event when the
+/// remote sends it.
+class BoardButton {
+  const BoardButton(this.name, this.code);
+
+  final String name;
+  final Map<String, Object?> code;
+
+  String get kind => code['kind'] as String;
+
+  /// The command that sends the code.
+  Map<String, Object?> get command => kind == 'rf'
+      ? {
+          'cmd': 'rf.send',
+          'code': code['code'],
+          'bits': code['bits'],
+          'protocol': code['protocol'] ?? 1,
+          'repeat': 10,
+        }
+      : switch (code['protocol']) {
+          'NEC' => {
+            'cmd': 'ir.send',
+            'address': code['address'],
+            'command': code['command'],
+          },
+          'SONY' => {
+            'cmd': 'ir.send',
+            'protocol': 'SONY',
+            'code': code['code'],
+            'bits': code['bits'],
+          },
+          'RC5' => {
+            'cmd': 'ir.send',
+            'protocol': 'RC5',
+            'address': code['address'],
+            'command': code['command'],
+          },
+          _ => {
+            'cmd': 'ir.send',
+            'protocol': 'raw',
+            'raw': code['raw'],
+            'khz': code['khz'] ?? 38,
+          },
+        };
+
+  CapabilitySpec get capability => CapabilitySpec(
+    id: name,
+    type: CapabilityType.action,
+    label: name.replaceAll('_', ' '),
+    params: const {},
+    command: command,
+  );
+
+  String get eventKey => '$name.received';
+
+  CapabilitySpec get event => CapabilitySpec(
+    id: eventKey,
+    type: CapabilityType.event,
+    label: '${name.replaceAll('_', ' ')} received',
+    params: const {},
+    command: null,
+  );
+
+  /// Whether a receiver's line is this button's code. A raw code matches
+  /// one of the same length whose every duration is within a quarter.
+  bool matches(Map<String, Object?> line) {
+    final received = boardCodeOf(line);
+    if (received == null || received['kind'] != kind) return false;
+    if (kind == 'rf') {
+      return received['code'] == code['code'] &&
+          received['bits'] == code['bits'];
+    }
+    if (received['protocol'] != code['protocol']) return false;
+    if (code['protocol'] == 'raw') {
+      final a = _durations(received['raw']);
+      final b = _durations(code['raw']);
+      if (a == null || b == null || a.length != b.length) return false;
+      for (var i = 0; i < a.length; i++) {
+        if ((a[i] - b[i]).abs() > b[i] / 4 + 100) return false;
+      }
+      return true;
+    }
+    return const [
+      'address',
+      'command',
+      'code',
+      'bits',
+    ].every((k) => received[k] == code[k]);
+  }
+}
+
+List<int>? _durations(Object? raw) {
+  if (raw is! String) return null;
+  final parts = raw.split(',');
+  final out = <int>[];
+  for (final p in parts) {
+    final v = int.tryParse(p.trim());
+    if (v == null || v < 1 || v > 65535) return null;
+    out.add(v);
+  }
+  return out;
+}
+
+/// The longest raw code a button keeps: the board takes a line of 1 KB,
+/// which also holds the command around it and its signature.
+const boardRawMaxLength = 800;
+
+/// The code in a board's `ir.received` or `rf.received` line, as a button
+/// keeps it, or null for a line that is neither or not whole.
+Map<String, Object?>? boardCodeOf(Map<String, Object?> line) {
+  final event = line['event'];
+  int? whole(Object? v) => v is int ? v : null;
+  if (event == boardRfEvent || line['kind'] == 'rf') {
+    final code = whole(line['code']);
+    final bits = whole(line['bits']);
+    final protocol = whole(line['protocol']) ?? 1;
+    if (code == null || bits == null || bits < 1 || bits > 32) return null;
+    if (code < 0 || code >= (1 << bits) || protocol < 1 || protocol > 3) {
+      return null;
+    }
+    return {'kind': 'rf', 'code': code, 'bits': bits, 'protocol': protocol};
+  }
+  if (event != boardIrEvent && line['kind'] != 'ir') return null;
+  switch (line['protocol']) {
+    case 'NEC':
+      final address = whole(line['address']);
+      final command = whole(line['command']);
+      if (address == null || command == null) return null;
+      if (address < 0 || address > 0xFFFF || command < 0 || command > 0xFF) {
+        return null;
+      }
+      return {
+        'kind': 'ir',
+        'protocol': 'NEC',
+        'address': address,
+        'command': command,
+      };
+    case 'SONY':
+      final code = whole(line['code']);
+      final bits = whole(line['bits']);
+      if (code == null || ![12, 15, 20].contains(bits)) return null;
+      if (code < 0 || code >= (1 << bits!)) return null;
+      return {'kind': 'ir', 'protocol': 'SONY', 'code': code, 'bits': bits};
+    case 'RC5':
+      final address = whole(line['address']);
+      final command = whole(line['command']);
+      if (address == null || command == null) return null;
+      if (address < 0 || address > 31 || command < 0 || command > 127) {
+        return null;
+      }
+      return {
+        'kind': 'ir',
+        'protocol': 'RC5',
+        'address': address,
+        'command': command,
+      };
+    case 'raw':
+      final raw = line['raw'];
+      final durations = _durations(raw);
+      final khz = whole(line['khz']) ?? 38;
+      if (durations == null || durations.isEmpty || durations.length > 200) {
+        return null;
+      }
+      if ((raw as String).length > boardRawMaxLength || khz < 30 || khz > 60) {
+        return null;
+      }
+      return {'kind': 'ir', 'protocol': 'raw', 'raw': raw, 'khz': khz};
+  }
+  return null;
+}
+
+final _buttonName = RegExp(r'^[a-z][a-z0-9_]*$');
+
+/// Parses and checks a `buttons` setting. [reserved] are the names already
+/// taken (the driver's capabilities, the pins, the parts' controls). Throws
+/// a [ValidationException] listing every problem.
+List<BoardButton> parseBoardButtons(
+  Object? json, {
+  Set<String> reserved = const {},
+}) {
+  if (json == null) return const [];
+  if (json is! Map) {
+    throw ValidationException('buttons', [
+      const ValidationIssue(r'$', 'must be an object of name -> code'),
+    ]);
+  }
+  final issues = <ValidationIssue>[];
+  final buttons = <BoardButton>[];
+  for (final MapEntry(:key, :value) in json.entries) {
+    final name = '$key';
+    final path = '\$.$name';
+    if (!_buttonName.hasMatch(name)) {
+      issues.add(ValidationIssue(path, 'a button name is lower snake case'));
+    } else if (reserved.contains(name)) {
+      issues.add(
+        ValidationIssue(path, '"$name" is already taken on this board'),
+      );
+    } else if (value is! Map) {
+      issues.add(ValidationIssue(path, 'must be a learned code'));
+    } else {
+      final code = boardCodeOf(Map<String, Object?>.from(value));
+      if (code == null) {
+        issues.add(ValidationIssue(path, 'is not a code the board can send'));
+      } else {
+        buttons.add(BoardButton(name, code));
+      }
+    }
+  }
+  if (issues.isNotEmpty) throw ValidationException('buttons', issues);
+  return buttons;
+}
+
+/// The saved buttons of a board device. A setting that no longer parses
+/// gives none, so one bad entry never hides the board's pins.
+List<BoardButton> boardButtonsOf(Device device) {
+  try {
+    return parseBoardButtons(device.settings['buttons']);
+  } on ValidationException {
+    return const [];
+  }
+}
+
+/// When a board in deep sleep wakes, from its last `sleep` line, or null
+/// for a board that is awake.
+DateTime? boardAsleepUntil(Device device) {
+  if (device.state['asleep'] != true) return null;
+  final at = device.state['wakesAt'];
+  return at is String ? DateTime.tryParse(at) : null;
+}
+
+/// A command to a board that is in deep sleep. It is a timeout, so code
+/// that falls back to the last describe for an offline board does so.
+class BoardAsleepException extends TransportTimeoutException {
+  BoardAsleepException(super.message) : super(mayHaveMoved: false);
 }
 
 Map<int, Set<String>> _offeredCaps(Map<String, Object?> describe) {
@@ -421,6 +877,16 @@ List<String> pinsUnsupportedBy(
           'set "watch": false on the inputs that do not need it',
   ];
 }
+
+/// The warning for a board on Wi-Fi with no key: it takes commands from
+/// anyone on its network until it is set up over USB again, which gives it
+/// one. Empty for a board with a key, and for one that takes no key (an
+/// Uno, older firmware).
+List<String> boardKeyWarnings(Map<String, Object?> describe) => [
+  if (describe['key'] == false)
+    'This board takes commands from anyone on its Wi-Fi. Plug it in and set '
+        'it up over USB again (omni board setup) to secure it.',
+];
 
 /// The GPIOs that set how each board boots. A button or load on one can
 /// keep the board from starting or send it into its flash loader.
@@ -554,7 +1020,21 @@ class BoardChannel implements DriverChannel {
   final DriverChannel udp;
   final DriverChannel serial;
 
+  /// A board asleep until a time still to come is not sent anything: it
+  /// would not answer, and it takes commands once it wakes and says hello.
   @override
-  Future<ChannelReply> send(ChannelRequest request) =>
-      (isSerialHost(request.device.host) ? serial : udp).send(request);
+  Future<ChannelReply> send(ChannelRequest request) async {
+    final wakes = boardAsleepUntil(request.device);
+    if (wakes != null && DateTime.now().isBefore(wakes)) {
+      final local = wakes.toLocal();
+      final at =
+          '${local.hour.toString().padLeft(2, '0')}:'
+          '${local.minute.toString().padLeft(2, '0')}';
+      throw BoardAsleepException(
+        '${request.device.name} is asleep until about $at and takes commands '
+        'when it wakes',
+      );
+    }
+    return (isSerialHost(request.device.host) ? serial : udp).send(request);
+  }
 }

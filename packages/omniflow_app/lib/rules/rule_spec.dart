@@ -83,6 +83,19 @@ class RuleSpec {
 
   void _flag(String key, bool on) => on ? extra[key] = true : extra.remove(key);
 
+  /// How a start that comes while it is still running is handled: one of
+  /// [RunModes.all], or null for the engine's default (single, or parallel
+  /// with a keep step).
+  String? get mode => extra['mode'] as String?;
+  set mode(String? value) =>
+      value == null ? extra.remove('mode') : extra['mode'] = value;
+
+  /// The least time between two runs, in seconds, or 0 for none.
+  int get cooldownSeconds => (extra['cooldownSeconds'] as num?)?.toInt() ?? 0;
+  set cooldownSeconds(int seconds) => seconds <= 0
+      ? extra.remove('cooldownSeconds')
+      : extra['cooldownSeconds'] = seconds;
+
   Json toJson() => {
     ...extra,
     'name': name,
@@ -90,6 +103,18 @@ class RuleSpec {
     if (onlyIf.isNotEmpty) 'onlyIf': [for (final c in onlyIf) c.toJson()],
     'then': [for (final s in then) s.toJson()],
   };
+}
+
+/// The run modes the engine takes (`RunMode` in its `dag/flow.dart`).
+abstract final class RunModes {
+  static const single = 'single';
+  static const restart = 'restart';
+  static const queued = 'queued';
+  static const parallel = 'parallel';
+  static const all = [single, restart, queued, parallel];
+
+  /// The modes a rule with a keep step may use.
+  static const forKeeps = [parallel, queued];
 }
 
 /// The colours an automation can take (`color` in a rule spec).
@@ -168,6 +193,10 @@ sealed class RuleTrigger {
         between: (json['between'] as List?)?.cast<String>(),
       );
     }
+    if (json['mqtt'] case final String topic) {
+      return MqttTrigger.fromJson(topic, json);
+    }
+    if (json['webhook'] case final String id) return WebhookTrigger(id);
     if (json['manual'] == true) return const ManualTrigger();
     if (json['people'] case final String kind) return PeopleTrigger(kind);
     if (json['on'] == null && json['event'] == EngineStartTrigger.event) {
@@ -332,6 +361,60 @@ class IntervalTrigger extends RuleTrigger {
   };
 }
 
+/// A message on a broker topic: `{"mqtt": "home/+/temp", "broker"?: id,
+/// "payload"?: "exact text", "path"?: "state.temp", "value"?: v}`. `+` is
+/// one level of the topic and `#` the rest. With [path] the message is
+/// read as JSON and the value there must be [value] (or only exist, when
+/// [hasValue] is false); with [payload] the text must be it.
+class MqttTrigger extends RuleTrigger {
+  MqttTrigger(
+    this.topic, {
+    this.broker,
+    this.payload,
+    this.path,
+    this.value,
+    this.hasValue = false,
+  });
+
+  factory MqttTrigger.fromJson(String topic, Json json) => MqttTrigger(
+    topic,
+    broker: json['broker'] as String?,
+    payload: json['payload'] as String?,
+    path: json['path'] as String?,
+    value: json['value'],
+    hasValue: json.containsKey('value'),
+  );
+
+  String topic;
+
+  /// The broker's id, or null for the default broker.
+  String? broker;
+  String? payload;
+  String? path;
+  Object? value;
+  bool hasValue;
+
+  @override
+  Json toJson() => {
+    'mqtt': topic,
+    'broker': ?broker,
+    'payload': ?payload,
+    'path': ?path,
+    if (path != null && hasValue) 'value': value,
+  };
+}
+
+/// Another service calls the hub's webhook [id]: `{"webhook": id}`. It
+/// runs only on the hub, which is the one that listens.
+class WebhookTrigger extends RuleTrigger {
+  WebhookTrigger(this.id);
+
+  String id;
+
+  @override
+  Json toJson() => {'webhook': id};
+}
+
 class ManualTrigger extends RuleTrigger {
   const ManualTrigger();
 
@@ -358,6 +441,21 @@ sealed class RuleCondition {
       return DaysCondition(days.cast());
     }
     if (json['people'] case final String kind) return PeopleCondition(kind);
+    if (json['sun'] case final Map sun) {
+      return SunCondition.fromJson(Map<String, Object?>.from(sun));
+    }
+    for (final kind in GroupCondition.kinds) {
+      if (json[kind] case final List list) {
+        return GroupCondition(kind, [
+          for (final c in _maps(list)) RuleCondition.fromJson(c),
+        ]);
+      }
+    }
+    if (json['not'] case final Map inner) {
+      return NotCondition(
+        RuleCondition.fromJson(Map<String, Object?>.from(inner)),
+      );
+    }
     for (final source in CompareCondition.sources) {
       if (json[source] case final String ref) {
         return CompareCondition(
@@ -423,8 +521,85 @@ class PeopleCondition extends RuleCondition {
   Json toJson() => {'people': kind};
 }
 
-/// A condition the builder shows but does not edit (`not`, `anyOf`,
-/// `allOf`), kept as it came.
+/// Between one sun event and the next of the other kind, at home: after
+/// sunset and before sunrise (dark), or after sunrise and before sunset
+/// (daylight). Each end moves by its offset in minutes, earlier when
+/// negative. `{"sun": {"after": "sunset", "before": "sunrise",
+/// "afterOffset"?: -30, "beforeOffset"?: 0}}`.
+class SunCondition extends RuleCondition {
+  SunCondition({
+    this.after = 'sunset',
+    this.afterOffset = 0,
+    this.beforeOffset = 0,
+  });
+
+  factory SunCondition.fromJson(Json json) {
+    final after = json['after'] is String
+        ? json['after'] as String
+        : json['before'] == 'sunset'
+        ? 'sunrise'
+        : 'sunset';
+    return SunCondition(
+      after: after,
+      afterOffset: (json['afterOffset'] as num?)?.toInt() ?? 0,
+      beforeOffset: (json['beforeOffset'] as num?)?.toInt() ?? 0,
+    );
+  }
+
+  /// `sunset` for the dark hours, `sunrise` for daylight.
+  String after;
+  int afterOffset;
+  int beforeOffset;
+
+  String get before => after == 'sunset' ? 'sunrise' : 'sunset';
+
+  /// Whether it holds while it is dark.
+  bool get dark => after == 'sunset';
+
+  @override
+  Json toJson() => {
+    'sun': {
+      'after': after,
+      'before': before,
+      if (afterOffset != 0) 'afterOffset': afterOffset,
+      if (beforeOffset != 0) 'beforeOffset': beforeOffset,
+    },
+  };
+}
+
+/// A group of conditions: `anyOf` (one is enough) or `allOf` (all must
+/// hold), each a list of conditions that may hold groups of their own.
+class GroupCondition extends RuleCondition {
+  GroupCondition(this.kind, [List<RuleCondition>? conditions])
+    : conditions = conditions ?? [];
+
+  static const anyOf = 'anyOf';
+  static const allOf = 'allOf';
+  static const kinds = [anyOf, allOf];
+
+  String kind;
+  final List<RuleCondition> conditions;
+
+  bool get isAny => kind == anyOf;
+
+  @override
+  Json toJson() => {
+    kind: [for (final c in conditions) c.toJson()],
+  };
+}
+
+/// Holds when [inner] does not: `{"not": Condition}`.
+class NotCondition extends RuleCondition {
+  NotCondition(this.inner);
+
+  RuleCondition inner;
+
+  @override
+  Json toJson() => {'not': inner.toJson()};
+}
+
+/// A condition the builder shows but does not edit, from a newer engine,
+/// kept as it came.
 class UnknownCondition extends RuleCondition {
   const UnknownCondition(this.json);
 
@@ -580,6 +755,9 @@ sealed class RuleStep {
     }
     if (json['set'] case final Map s) return SetStep('${s['var']}', s['value']);
     if (json['run'] case final String id) return RunStep(id);
+    if (json['publish'] case final Map publish) {
+      return PublishStep.fromJson(Map<String, Object?>.from(publish));
+    }
     if (json['keep'] case final Map keep) {
       final k = Map<String, Object?>.from(keep);
       final (thing, capability) = splitRef('${k['target'] ?? ''}');
@@ -977,6 +1155,46 @@ class RunStep extends RuleStep {
 
   @override
   Json toJson() => {'run': automationId};
+}
+
+/// Sends a message on a broker topic: `{"publish": {"topic": "...",
+/// "payload"?: text or JSON with {{...}} filled, "retain"?: false,
+/// "qos"?: 0 | 1 | 2, "broker"?: id}}`.
+class PublishStep extends RuleStep {
+  PublishStep(
+    this.topic, {
+    this.payload,
+    this.retain = false,
+    this.qos = 1,
+    this.broker,
+  });
+
+  factory PublishStep.fromJson(Json json) => PublishStep(
+    '${json['topic'] ?? ''}',
+    payload: json['payload'],
+    retain: json['retain'] == true,
+    qos: (json['qos'] as num?)?.toInt() ?? 1,
+    broker: json['broker'] as String?,
+  );
+
+  String topic;
+  Object? payload;
+  bool retain;
+  int qos;
+
+  /// The broker's id, or null for the default broker.
+  String? broker;
+
+  @override
+  Json toJson() => {
+    'publish': {
+      'topic': topic,
+      'payload': ?payload,
+      if (retain) 'retain': true,
+      if (qos != 1) 'qos': qos,
+      'broker': ?broker,
+    },
+  };
 }
 
 /// `{"keep": {"target": "thing.action", "value": v, "while": [Condition],

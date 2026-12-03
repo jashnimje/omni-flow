@@ -1,4 +1,7 @@
+import 'dart:convert';
+
 import 'package:omniflow_engine/omniflow_engine.dart';
+import 'package:omniflow_engine/src/devices/board_signing.dart';
 import 'package:test/test.dart';
 
 void main() {
@@ -533,4 +536,391 @@ void main() {
     expect(isSerialHost('COM3'), isTrue);
     expect(isSerialHost('192.168.1.40'), isFalse);
   });
+
+  group('parts', () {
+    final registry = DriverRegistry.withBuiltIns();
+    Device board(
+      Map<String, Object?> settings, [
+      Map<String, Object?>? state,
+    ]) => Device(
+      id: 'desk',
+      name: 'Desk',
+      driverId: 'omniflow_board',
+      host: '192.168.1.40',
+      settings: settings,
+      state: state ?? const {},
+    );
+    Map<String, CapabilitySpec> capsOf(Device d) => {
+      for (final c in manifestFor(registry, d)!.capabilities) c.id: c,
+    };
+
+    test('a sensor reads into state keys of its own, with units', () {
+      final caps = capsOf(
+        board({
+          'periph': ['bme280', 'dht22'],
+        }),
+      );
+      expect(caps.keys, [
+        'bme280_temperature',
+        'bme280_humidity',
+        'bme280_pressure',
+        'dht22_temperature',
+        'dht22_humidity',
+      ]);
+      expect(caps['bme280_pressure']!.label, 'Pressure (hPa, BME280)');
+      expect(caps['dht22_temperature']!.stateJsonPath, r'$.dht22_temperature');
+      expect(
+        sensorStateOf(const {
+          'event': 'sensor',
+          'type': 'bme280',
+          'temperature': 21.5,
+          'humidity': 40,
+          'pressure': 1013.25,
+        }),
+        {
+          'bme280_temperature': 21.5,
+          'bme280_humidity': 40,
+          'bme280_pressure': 1013.25,
+        },
+      );
+      expect(
+        sensorStateOf(const {
+          'event': 'sensor',
+          'type': 'dht22',
+          'error': 'no reading',
+        }),
+        isEmpty,
+      );
+      expect(
+        sensorStateOf(const {'event': 'sensor', 'type': 'teapot'}),
+        isEmpty,
+      );
+    });
+
+    test('an LED strip and the receivers add their controls and events', () {
+      final caps = capsOf(
+        board({
+          'periph': ['ws2812', 'ir_rx', 'rf_rx'],
+        }),
+      );
+      expect(caps['led']!.type, CapabilityType.toggle);
+      expect(caps['led_color']!.command, {
+        'cmd': 'led.fill',
+        'r': '{{r}}',
+        'g': '{{g}}',
+        'b': '{{b}}',
+      });
+      expect(caps['led_effect']!.params['name']!.values, boardLedEffects);
+      expect(caps['led_brightness']!.params['value']!.max, 100);
+      expect(caps['ir.received']!.type, CapabilityType.event);
+      expect(caps['rf.received']!.type, CapabilityType.event);
+      expect(
+        boardPartCapabilityIds,
+        containsAll(['led', 'sht3x_humidity', 'bh1750_lux']),
+      );
+    });
+
+    test('a receiver line becomes a code, and a bad one none', () {
+      expect(
+        boardCodeOf(const {
+          'event': 'ir.received',
+          'protocol': 'NEC',
+          'address': 4,
+          'command': 8,
+        }),
+        {'kind': 'ir', 'protocol': 'NEC', 'address': 4, 'command': 8},
+      );
+      expect(
+        boardCodeOf(const {
+          'event': 'rf.received',
+          'code': 5393,
+          'bits': 24,
+          'protocol': 1,
+          'pulse': 350,
+        }),
+        {'kind': 'rf', 'code': 5393, 'bits': 24, 'protocol': 1},
+      );
+      expect(
+        boardCodeOf(const {
+          'kind': 'ir',
+          'protocol': 'SONY',
+          'code': 149,
+          'bits': 13,
+        }),
+        isNull,
+      );
+      expect(
+        boardCodeOf(const {
+          'kind': 'ir',
+          'protocol': 'RC5',
+          'address': 32,
+          'command': 1,
+        }),
+        isNull,
+      );
+      expect(boardCodeOf(const {'kind': 'rf', 'code': 300, 'bits': 8}), isNull);
+      expect(
+        boardCodeOf(const {'kind': 'ir', 'protocol': 'raw', 'raw': '9000,0'}),
+        isNull,
+      );
+      expect(
+        boardCodeOf(const {
+          'kind': 'ir',
+          'protocol': 'raw',
+          'raw': '9000,4500',
+          'khz': 99,
+        }),
+        isNull,
+      );
+      final long = List.filled(200, '65535').join(',');
+      expect(
+        boardCodeOf({'kind': 'ir', 'protocol': 'raw', 'raw': long}),
+        isNull,
+      );
+      expect(boardCodeOf(const {'event': 'pin.changed'}), isNull);
+    });
+
+    test('a saved button sends its code and knows it when it comes in', () {
+      final device = board({
+        'periph': ['ir_rx'],
+        'buttons': {
+          'tv_power': {
+            'kind': 'ir',
+            'protocol': 'NEC',
+            'address': 4,
+            'command': 8,
+          },
+          'tv_mute': {'kind': 'ir', 'protocol': 'SONY', 'code': 20, 'bits': 12},
+          'fan_on': {'kind': 'rf', 'code': 5393, 'bits': 24, 'protocol': 2},
+          'aircon': {
+            'kind': 'ir',
+            'protocol': 'raw',
+            'raw': '3000,1000,500',
+            'khz': 36,
+          },
+        },
+      });
+      final caps = capsOf(device);
+      expect(caps['tv_power']!.command, {
+        'cmd': 'ir.send',
+        'address': 4,
+        'command': 8,
+      });
+      expect(caps['tv_mute']!.command, {
+        'cmd': 'ir.send',
+        'protocol': 'SONY',
+        'code': 20,
+        'bits': 12,
+      });
+      expect(caps['fan_on']!.command, {
+        'cmd': 'rf.send',
+        'code': 5393,
+        'bits': 24,
+        'protocol': 2,
+        'repeat': 10,
+      });
+      expect(caps['aircon']!.command, {
+        'cmd': 'ir.send',
+        'protocol': 'raw',
+        'raw': '3000,1000,500',
+        'khz': 36,
+      });
+      // Only the IR receiver is fitted, so only the IR buttons raise events.
+      expect(caps.keys, containsAll(['tv_power.received', 'aircon.received']));
+      expect(caps.keys, isNot(contains('fan_on.received')));
+      final buttons = {for (final b in boardButtonsOf(device)) b.name: b};
+      expect(
+        buttons['tv_power']!.matches(const {
+          'event': 'ir.received',
+          'protocol': 'NEC',
+          'address': 4,
+          'command': 8,
+        }),
+        isTrue,
+      );
+      expect(
+        buttons['tv_power']!.matches(const {
+          'event': 'ir.received',
+          'protocol': 'NEC',
+          'address': 4,
+          'command': 9,
+        }),
+        isFalse,
+      );
+      expect(
+        buttons['aircon']!.matches(const {
+          'event': 'ir.received',
+          'protocol': 'raw',
+          'raw': '3100,950,520',
+        }),
+        isTrue,
+      );
+      expect(
+        buttons['aircon']!.matches(const {
+          'event': 'ir.received',
+          'protocol': 'raw',
+          'raw': '4500,1000,500',
+        }),
+        isFalse,
+      );
+      expect(
+        () => parseBoardButtons({'Bad Name': const {}}),
+        throwsA(isA<ValidationException>()),
+      );
+      expect(
+        () => parseBoardButtons(
+          {
+            'led': {'kind': 'rf', 'code': 1, 'bits': 4},
+          },
+          reserved: {'led'},
+        ),
+        throwsA(isA<ValidationException>()),
+      );
+      // A bad entry hides no other capability.
+      expect(capsOf(board({'buttons': 'nope'})).keys, [
+        'ir_nec',
+        'ir_code',
+        'rf_send',
+      ]);
+    });
+
+    test('a board asleep is not sent anything until it wakes', () async {
+      final wakes = DateTime.now().toUtc().add(const Duration(minutes: 5));
+      final asleep = board(const {}, {
+        'asleep': true,
+        'wakesAt': wakes.toIso8601String(),
+      });
+      expect(boardAsleepUntil(asleep), wakes);
+      expect(
+        boardAsleepUntil(board(const {}, const {'asleep': false})),
+        isNull,
+      );
+      final sent = <ChannelRequest>[];
+      final channel = BoardChannel(
+        udp: _Recording(sent),
+        serial: _Recording(sent),
+      );
+      final request = ChannelRequest(
+        device: asleep,
+        manifest: registry['omniflow_board']!,
+        command: const {'cmd': 'describe'},
+        context: const TemplateContext(),
+      );
+      await expectLater(
+        channel.send(request),
+        throwsA(
+          isA<BoardAsleepException>().having(
+            (e) => e.mayHaveMoved,
+            'mayHaveMoved',
+            isFalse,
+          ),
+        ),
+      );
+      expect(sent, isEmpty);
+      final late = board(const {}, {
+        'asleep': true,
+        'wakesAt': DateTime.now()
+            .toUtc()
+            .subtract(const Duration(seconds: 1))
+            .toIso8601String(),
+      });
+      await channel.send(
+        ChannelRequest(
+          device: late,
+          manifest: registry['omniflow_board']!,
+          command: const {'cmd': 'describe'},
+          context: const TemplateContext(),
+        ),
+      );
+      expect(sent, hasLength(1));
+      expect(boardKeySecret('Desk_Board'), 'board/desk_board/key');
+    });
+  });
+
+  group('signed board commands', () {
+    final registry = DriverRegistry.withBuiltIns();
+    ChannelRequest to(Device d, [String driver = 'omniflow_board']) =>
+        ChannelRequest(
+          device: d,
+          manifest: registry[driver]!,
+          command: const {'cmd': 'describe'},
+          context: const TemplateContext(),
+        );
+    const desk = Device(
+      id: 'desk',
+      name: 'Desk',
+      driverId: 'omniflow_board',
+      host: '192.168.1.40',
+      stableId: 'Desk_Board',
+    );
+
+    test('a board this engine holds a key for is signed, with a rising '
+        'counter', () async {
+      final secrets = InMemorySecretStore();
+      final key = 'a1' * 32;
+      await secrets.write(boardKeySecret('desk_board'), key);
+      var now = DateTime.utc(2026, 12, 2);
+      final signer = BoardSigner(secrets, clock: () => now);
+      final first = (await signer.sign(to(desk), {
+        'cmd': 'describe',
+        'id': 1,
+      }))!;
+      final body = jsonDecode(first) as Map;
+      expect(body['ctr'], now.millisecondsSinceEpoch);
+      expect(first, endsWith('"}'));
+      expect(
+        first,
+        signBoardLine(key, '{"cmd":"describe","id":1,"ctr":${body['ctr']}}'),
+      );
+      final second = jsonDecode((await signer.sign(to(desk), {'cmd': 'x'}))!);
+      expect((second as Map)['ctr'], body['ctr'] + 1);
+      // A board that has passed it says so, and the next one is above.
+      expect(signer.refused(to(desk), {'counter': 9e15.toInt()}), isTrue);
+      final third = jsonDecode((await signer.sign(to(desk), {'cmd': 'x'}))!);
+      expect((third as Map)['ctr'], 9e15.toInt() + 1);
+      // A later clock is taken as it is; an error with no counter is not retried.
+      now = now.add(const Duration(days: 1));
+      expect(signer.refused(to(desk), {'message': 'busy'}), isFalse);
+    });
+
+    test('a board with no key here, no stable id, or another driver is sent '
+        'plain', () async {
+      final secrets = InMemorySecretStore();
+      final signer = BoardSigner(secrets);
+      expect(await signer.sign(to(desk), {'cmd': 'describe'}), isNull);
+      await secrets.write(boardKeySecret('desk_board'), 'b2' * 32);
+      const unnamed = Device(
+        id: 'desk',
+        name: 'Desk',
+        driverId: 'omniflow_board',
+        host: '192.168.1.40',
+      );
+      expect(await signer.sign(to(unnamed), {'cmd': 'describe'}), isNull);
+      expect(
+        await signer.sign(to(desk, 'philips_wiz_udp'), {'method': 'getPilot'}),
+        isNull,
+      );
+    });
+
+    test('a board with no key is told to be set up again', () {
+      expect(
+        boardKeyWarnings(const {'key': false}).single,
+        contains('over USB again'),
+      );
+      expect(boardKeyWarnings(const {'key': true}), isEmpty);
+      expect(boardKeyWarnings(const {'board': 'uno'}), isEmpty);
+    });
+  });
+}
+
+class _Recording implements DriverChannel {
+  _Recording(this.sent);
+
+  final List<ChannelRequest> sent;
+
+  @override
+  Future<ChannelReply> send(ChannelRequest request) async {
+    sent.add(request);
+    return const ChannelReply({'event': 'ack'});
+  }
 }

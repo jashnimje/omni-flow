@@ -305,6 +305,11 @@ class StoredFlows {
 
   /// What a flow may name. [homeLocationSet] says whether home will have a
   /// location, for an import that brings one; else the engine's own.
+  /// The MQTT brokers and the hub's webhooks rules may name, set by the
+  /// engine once they are read.
+  Set<String> Function()? mqttBrokers;
+  Set<String> Function()? webhooks;
+
   Future<FlowReferences> references({bool? homeLocationSet}) async {
     final devices = {
       for (final d in await DriftDeviceStore(_db).all())
@@ -327,6 +332,8 @@ class StoredFlows {
               ) !=
               null,
       devices: devices.keys.toSet(),
+      mqttBrokers: mqttBrokers?.call(),
+      webhooks: webhooks?.call(),
       people: {
         for (final d in all)
           if (d.driverId == personDriverId) d.id,

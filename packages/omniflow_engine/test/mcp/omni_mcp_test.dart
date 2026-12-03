@@ -723,11 +723,15 @@ void _tools({required bool viaHub}) {
         'port': '/dev/cu.usbmodem1101',
       });
       final steps = (body(good)['steps'] as List).join('\n');
-      expect(body(good)['fqbn'], 'rp2040:rp2040:rpipicow');
+      expect(
+        body(good)['fqbn'],
+        'rp2040:rp2040:rpipicow:flash=2097152_1048576',
+      );
       expect(
         steps,
         contains(
-          '--fqbn rp2040:rp2040:rpipicow --upload --port /dev/cu.usbmodem1101',
+          '--fqbn rp2040:rp2040:rpipicow:flash=2097152_1048576 --upload --port '
+          '/dev/cu.usbmodem1101',
         ),
       );
       expect(steps, contains('omni board setup /dev/cu.usbmodem1101 --ssid'));

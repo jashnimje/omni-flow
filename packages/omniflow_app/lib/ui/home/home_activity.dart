@@ -6,6 +6,7 @@ import '../../state/clock.dart' show hour12Provider;
 import '../design/design.dart';
 import '../devices/device_text.dart' show when;
 import 'home_data.dart';
+import 'logbook_page.dart';
 import 'suggestion_card.dart';
 
 /// One line of Home's Activity: what happened, in plain words, and when.
@@ -82,8 +83,19 @@ class HomeActivitySection extends ConsumerWidget {
             title: e.words,
             value: when(e.at, hour12: hour12),
             valueColor: muted,
-            divider: i < events.take(shown).length - 1,
+            divider: true,
           ),
+        OmniListRow(
+          key: const ValueKey('home-activity-logbook'),
+          icon: OmniIcons.history,
+          title: 'See everything',
+          subtitle: 'The logbook: every change, run and arrival',
+          chevron: true,
+          divider: false,
+          onTap: () => Navigator.of(
+            context,
+          ).push(MaterialPageRoute<void>(builder: (_) => const LogbookPage())),
+        ),
       ],
     );
   }

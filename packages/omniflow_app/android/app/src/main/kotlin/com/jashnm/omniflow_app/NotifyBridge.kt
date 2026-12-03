@@ -187,6 +187,7 @@ class NotifyBridge(context: Context) : FlutterForegroundTaskLifecycleListener {
         val (name, importance) = when (channel) {
             PROBLEMS -> "Problems" to NotificationManager.IMPORTANCE_HIGH
             ALERTS -> "Device alerts" to NotificationManager.IMPORTANCE_DEFAULT
+            BACKUPS -> "Backups" to NotificationManager.IMPORTANCE_DEFAULT
             else -> "From automations" to NotificationManager.IMPORTANCE_DEFAULT
         }
         manager.createNotificationChannel(NotificationChannel(channel, name, importance))
@@ -220,6 +221,7 @@ class NotifyBridge(context: Context) : FlutterForegroundTaskLifecycleListener {
         const val AUTOMATIONS = "automations"
         const val PROBLEMS = "problems"
         const val ALERTS = "alerts"
+        const val BACKUPS = "backups"
         const val QUESTIONS = "questions"
         const val ASK_SUMMARY = "questions/summary"
         private const val OLD_ASKS = "asks"

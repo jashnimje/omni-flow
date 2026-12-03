@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'api_error.dart';
@@ -34,6 +35,10 @@ class BoardRuntime {
 
   final _provisioned = <String>{};
   final _boardUptime = <String, int>{};
+  // Who waits for the next code from a board's receiver, by board and kind.
+  final _learners = <(String, String), List<Completer<Map<String, Object?>>>>{};
+  // How long to keep a sleeping board awake when it next says hello.
+  final _wakeRequests = <String, int>{};
   final _provisioning = <String, Future<Map<String, Object?>>>{};
   final _provisionQueued = <String, Future<Map<String, Object?>>>{};
 
@@ -59,6 +64,10 @@ class BoardRuntime {
     return describe;
   }
 
+  /// A board's capabilities changed (a button saved or removed), so flows
+  /// that name its events load again.
+  Future<void> refreshCapabilities() async => _capabilitiesChanged?.call();
+
   /// Keeps the describe, and the peripherals it lists as the board's
   /// `periph` setting, which [manifestFor] reads to give the board the
   /// events they raise.
@@ -69,16 +78,71 @@ class BoardRuntime {
     await DriftBoardDescribeStore(_db)
         .put(id, describe, DateTime.now().toUtc());
     final periph = periphTypesOf(describe);
-    if (periph == null) return;
+    final sleep = describe['sleep'];
+    final minutes = sleep is Map && sleep['minutes'] is int
+        ? sleep['minutes'] as int
+        : null;
     final device = await DriftDeviceStore(_db).get(id);
-    if (device == null || valuesEqual(device.settings['periph'], periph)) {
-      return;
-    }
-    await _devices.updateDevice(
-      id,
-      (d) => d.copyWith(settings: {...d.settings, 'periph': periph}),
+    if (device == null) return;
+    final periphChanged =
+        periph != null && !valuesEqual(device.settings['periph'], periph);
+    // A board that sleeps is kept as such, so it counts as online while it
+    // sleeps on its schedule.
+    final sleepChanged =
+        describe.containsKey('key') &&
+        device.settings[boardSleepSetting] != minutes;
+    if (!periphChanged && !sleepChanged) return;
+    await _devices.updateDevice(id, (d) {
+      final settings = {...d.settings, 'periph': ?periph};
+      if (sleepChanged) {
+        if (minutes == null) {
+          settings.remove(boardSleepSetting);
+        } else {
+          settings[boardSleepSetting] = minutes;
+        }
+      }
+      return d.copyWith(settings: settings);
+    });
+    if (periphChanged) await _capabilitiesChanged?.call();
+  }
+
+  /// Waits for the next code the board [id]'s receiver of [kind] (`ir` or
+  /// `rf`) reports, as its `ir.received` or `rf.received` line.
+  Future<Map<String, Object?>> nextCode(
+    String id,
+    String kind,
+    Duration timeout,
+  ) {
+    final waiter = Completer<Map<String, Object?>>();
+    final key = (id, kind);
+    (_learners[key] ??= []).add(waiter);
+    return waiter.future.timeout(
+      timeout,
+      onTimeout: () {
+        _learners[key]?.remove(waiter);
+        throw TransportTimeoutException(
+          'no $kind code came in ${timeout.inSeconds} s: point the remote at '
+          'the receiver and press the button',
+        );
+      },
     );
-    await _capabilitiesChanged?.call();
+  }
+
+  /// Keeps the sleeping board [id] awake for [seconds] once it next wakes,
+  /// or at once when it is awake. Returns whether it was told now.
+  Future<bool> keepAwake(String id, int seconds) async {
+    final device = await _core.device(id);
+    if (boardAsleepUntil(device) == null) {
+      try {
+        await _devices.sendCommand(id, {'cmd': 'sleep.hold', 's': seconds});
+        _wakeRequests.remove(id);
+        return true;
+      } on TransportTimeoutException {
+        // Asleep without saying so: it gets the hold when it next wakes.
+      }
+    }
+    _wakeRequests[id] = seconds;
+    return false;
   }
 
   /// Unsolicited board lines (button presses, knob turns) become
@@ -140,12 +204,20 @@ class BoardRuntime {
     String? from,
   ) async {
     final type = json['event'];
-    final device = deviceId != null
+    var device = deviceId != null
         ? await DriftDeviceStore(_db).get(deviceId)
         : await _boardByNode(json['node']);
+    // Any line but its sleep line says a sleeping board is awake again.
+    if (device != null && type != 'sleep' && device.state['asleep'] == true) {
+      device = await _devices.mergeState(device.id, const {
+        'asleep': false,
+        'wakesAt': null,
+      });
+    }
     if (type == 'hello') return _onHello(json, device, from);
     if (device == null) return;
     final manifest = _registry[device.driverId];
+    if (isBoardDriver(manifest)) await _onPartLine(device, json);
     final value = json['value'];
     final pin = type == 'pin.changed' && isBoardDriver(manifest)
         ? boardPinsOf(
@@ -178,6 +250,43 @@ class BoardRuntime {
     }
     if (isBoardDriver(manifest) && type == 'boot') {
       await provisionBoard(device.id);
+    }
+  }
+
+  /// A sensor's reading becomes state, a receiver's code completes a learn
+  /// and fires the saved button it matches, and a sleep line marks the
+  /// board asleep until it wakes. Each line is also an event on the board
+  /// under its own name, as every board line is.
+  Future<void> _onPartLine(Device board, Map<String, Object?> json) async {
+    final type = json['event'];
+    if (type == 'sensor') {
+      final state = sensorStateOf(json);
+      if (state.isNotEmpty) await _devices.mergeState(board.id, state);
+      return;
+    }
+    if (type == 'sleep') {
+      final seconds = json['s'] is int ? json['s'] as int : 0;
+      final wakes = DateTime.now().toUtc().add(Duration(seconds: seconds));
+      await _devices.mergeState(board.id, {
+        'asleep': true,
+        'wakesAt': wakes.toIso8601String(),
+      });
+      _emit({
+        'event': 'board.asleep',
+        'device': board.id,
+        'wakesAt': wakes.toIso8601String(),
+      });
+      return;
+    }
+    if (type != boardIrEvent && type != boardRfEvent) return;
+    final code = boardCodeOf(json);
+    if (code == null) return;
+    final kind = code['kind'] as String;
+    for (final waiter in _learners.remove((board.id, kind)) ?? const []) {
+      if (!waiter.isCompleted) waiter.complete(code);
+    }
+    for (final b in boardButtonsOf(board)) {
+      if (b.matches(json)) _core.raiseEvent(board.id, b.eventKey, code);
     }
   }
 
@@ -282,6 +391,14 @@ class BoardRuntime {
         return;
       }
     }
+    final hold = _wakeRequests.remove(d.id);
+    if (hold != null) {
+      try {
+        await _devices.sendCommand(d.id, {'cmd': 'sleep.hold', 's': hold});
+      } on TransportTimeoutException {
+        _wakeRequests[d.id] = hold;
+      }
+    }
     final up = json['up'];
     final before = _boardUptime[d.id];
     if (up is int) _boardUptime[d.id] = up;
@@ -303,12 +420,14 @@ class BoardRuntime {
     try {
       final reply = await _core.boardChannel.send(
         ChannelRequest(
+          // Its stable id, so a board with a key is asked signed.
           device: Device(
             id: d.id,
             name: d.name,
             driverId: d.driverId,
             host: host,
             port: port,
+            stableId: d.stableId,
           ),
           manifest: manifest,
           command: const {'cmd': 'describe'},
@@ -387,6 +506,23 @@ class BoardRuntime {
         seeded[pin.name] = pin.stateValue(value);
       }
     }
+    // Each sensor reads as often as the device's sensorEvery setting says.
+    final every = current.settings[boardSensorEverySetting];
+    final periph = current.settings['periph'];
+    if (every is Map && periph is List) {
+      for (final MapEntry(:key, :value) in every.entries) {
+        if (!periph.contains(key) || value is! int) continue;
+        try {
+          await _devices.sendCommand(id, {
+            'cmd': 'sensor.every',
+            'type': key,
+            's': value,
+          });
+        } on CommandFailedException catch (e) {
+          refused.add('sensor.every $key: ${e.message}');
+        }
+      }
+    }
     final updated = await _devices.mergeState(id, seeded);
     if (refused.isNotEmpty) {
       throw ApiError('device_error', 'the board refused ${refused.join('; ')}');
@@ -398,13 +534,20 @@ class BoardRuntime {
       'fw': describe['fw'],
       'pins': [for (final p in pins) p.name],
       'state': updated.state,
-      'warnings': strappingPinWarnings(pins, describe),
+      'warnings': [
+        ...boardKeyWarnings(describe),
+        ...strappingPinWarnings(pins, describe),
+      ],
     };
   }
 
+  /// A board asleep is set up when it wakes and says hello, so it is not
+  /// reported offline.
   Future<void> provisionQuietly(String id) async {
     try {
       await provisionBoard(id);
+    } on BoardAsleepException {
+      return;
     } catch (e) {
       _emit({'event': 'board.offline', 'device': id, ...errorFields(e)});
     }

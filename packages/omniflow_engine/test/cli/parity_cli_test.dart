@@ -51,7 +51,10 @@ void main() {
     expect((await ok(['sunlight', 'get']))['ok'], isTrue);
     expect((await ok(['away', 'get']))['enabled'], isFalse);
     expect((await ok(['away', 'preview']))['ok'], isTrue);
-    expect((await ok(['board', 'ports']))['canFlash'], isFalse);
+    expect(
+      (await ok(['board', 'ports']))['canFlash'],
+      NativeSerialPorts.supported,
+    );
   });
 
   test('flow run and automation run start a time-only rule now', () async {

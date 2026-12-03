@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../api/engine_calls.dart' show DeviceView;
+import '../../api/history_calls.dart';
 import '../../api/smart_home_calls.dart';
 import '../../state/providers.dart';
 import '../design/design.dart';
@@ -222,6 +223,7 @@ class EnergyPage extends ConsumerWidget {
                 '${EnergySummary.kwh(summary.weekKwh)} in the last 7 days'
                 '${summary.money(summary.weekCost) == null ? '' : ', ${summary.money(summary.weekCost)}'}',
           ),
+          const EnergyCostSection(),
           const OmniSectionHeader('By plug'),
           for (final d in summary.devices)
             OmniListRow(
@@ -308,3 +310,177 @@ Future<void> editEnergyPrice(
 /// Whether [d]'s driver reports power.
 bool reportsEnergy(DeviceView d) =>
     SmartHomeCalls.energyDrivers.contains(d.driver);
+
+/// `energy.cost` per period, or null when the engine does not answer it.
+final energyCostProvider = FutureProvider.autoDispose
+    .family<EnergyCostView?, String>((ref, period) async {
+      try {
+        final r = await ref
+            .watch(engineClientProvider)
+            .call(HistoryCalls.energyCost, HistoryCalls.energyCostArgs(period));
+        return r['ok'] == true ? EnergyCostView.of(r) : null;
+      } on Object {
+        return null;
+      }
+    });
+
+const _monthNames = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+];
+
+/// A period's name in plain words: "Today", "Yesterday", "Mon 30 Nov";
+/// "This week", "Last week", "Week of 16 Nov"; "This month", "November",
+/// "November 2025".
+String energyPeriodName(String period, DateTime start, {DateTime? now}) {
+  final n = (now ?? DateTime.now()).toLocal();
+  final today = DateTime(n.year, n.month, n.day);
+  switch (period) {
+    case 'week':
+      final monday = DateTime(
+        today.year,
+        today.month,
+        today.day - (today.weekday - 1),
+      );
+      final weeks = monday.difference(start).inDays ~/ 7;
+      if (weeks == 0) return 'This week';
+      if (weeks == 1) return 'Last week';
+      return 'Week of ${start.day} ${_monthNames[start.month - 1].substring(0, 3)}';
+    case 'month':
+      if (start.year == today.year && start.month == today.month) {
+        return 'This month';
+      }
+      final name = _monthNames[start.month - 1];
+      return start.year == today.year ? name : '$name ${start.year}';
+    default:
+      final days = today.difference(start).inDays;
+      if (days == 0) return 'Today';
+      if (days == 1) return 'Yesterday';
+      const weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+      return '${weekdays[start.weekday - 1]} ${start.day} '
+          '${_monthNames[start.month - 1].substring(0, 3)}';
+  }
+}
+
+String _barLabel(String period, DateTime start) => switch (period) {
+  'week' => '${start.day}',
+  'month' => _monthNames[start.month - 1].substring(0, 1),
+  _ => _dayLetters[start.weekday - 1],
+};
+
+/// The Energy page's cost over time: kWh and cost per day, week or month
+/// as bars, newest first as rows, from the plugs' daily totals and the
+/// price.
+class EnergyCostSection extends ConsumerStatefulWidget {
+  const EnergyCostSection({super.key});
+
+  @override
+  ConsumerState<EnergyCostSection> createState() => _EnergyCostSectionState();
+}
+
+class _EnergyCostSectionState extends ConsumerState<EnergyCostSection> {
+  var _period = 'day';
+
+  static const _names = {'day': 'Days', 'week': 'Weeks', 'month': 'Months'};
+
+  @override
+  Widget build(BuildContext context) {
+    final cost = ref.watch(energyCostProvider(_period)).value;
+    final muted = OmniPalette.of(context).muted;
+    String money(double? v, String currency) =>
+        v == null ? '' : '$currency${v.toStringAsFixed(2)}';
+    return Column(
+      key: const ValueKey('energy-cost'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const OmniSectionHeader('Over time'),
+        OmniSegmented<String>(
+          key: const ValueKey('energy-cost-period'),
+          segments: [
+            for (final e in _names.entries)
+              OmniSegment(
+                e.key,
+                e.value,
+                key: ValueKey('energy-cost-${e.key}'),
+              ),
+          ],
+          selected: _period,
+          onChanged: (p) => setState(() => _period = p),
+        ),
+        const SizedBox(height: OmniSpace.md),
+        if (cost == null)
+          const OmniListSkeleton(rows: 2, label: 'Loading energy over time')
+        else if (!cost.hasUse)
+          Padding(
+            key: const ValueKey('energy-cost-none'),
+            padding: const EdgeInsets.symmetric(vertical: OmniSpace.md),
+            child: Text(
+              'Nothing used in this time yet. Totals build up day by day.',
+              style: OmniText.captionOf(context),
+            ),
+          )
+        else ...[
+          OmniCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  [
+                    EnergySummary.kwh(cost.totalKwh),
+                    if (cost.totalCost != null)
+                      money(cost.totalCost, cost.currency),
+                  ].join(', '),
+                  key: const ValueKey('energy-cost-total'),
+                  style: OmniText.bodyStrong,
+                ),
+                Text(
+                  'Over the last ${cost.points.length} '
+                  '${_names[_period]!.toLowerCase()}',
+                  style: OmniText.captionOf(context),
+                ),
+                const SizedBox(height: OmniSpace.md),
+                Semantics(
+                  label:
+                      '${cost.points.length} ${_names[_period]!.toLowerCase()} '
+                      'of energy, the most ${EnergySummary.kwh(cost.points.map((p) => p.kwh).reduce((a, b) => a > b ? a : b))}',
+                  excludeSemantics: true,
+                  child: WeekBars(
+                    runs: [
+                      for (final p in cost.points)
+                        ((cost.totalCost == null ? p.kwh : p.cost ?? 0) * 100)
+                            .round(),
+                    ],
+                    height: 96,
+                    barWidth: 12,
+                    labels: [
+                      for (final p in cost.points) _barLabel(_period, p.start),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          for (final (i, p) in cost.points.reversed.take(6).indexed)
+            OmniListRow(
+              key: ValueKey('energy-cost-row-$i'),
+              title: energyPeriodName(_period, p.start),
+              subtitle: EnergySummary.kwh(p.kwh),
+              value: p.cost == null ? null : money(p.cost, cost.currency),
+              valueColor: muted,
+              divider: i < 5,
+            ),
+        ],
+      ],
+    );
+  }
+}

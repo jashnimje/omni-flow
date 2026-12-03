@@ -56,8 +56,12 @@ const _maxKw = 25.0;
 /// not refused for rounding.
 const _minJumpKwh = 1.0;
 
-/// How many days of totals are kept.
-const energyKeepDays = 35;
+/// How many days of totals are kept: a year and a month, so the month
+/// view can set this month beside the same month last year.
+const energyKeepDays = 400;
+
+/// The periods `energy.cost` adds days up by.
+const energyPeriods = ['day', 'week', 'month'];
 
 typedef _Last = ({DateTime at, double? watts, double? counterKwh});
 
@@ -217,6 +221,7 @@ class EnergyCommands {
     'energy.summary': summary,
     'energy.price': (args) async => _price(_core.houses.target(args)),
     'energy.price.set': setPrice,
+    'energy.cost': cost,
   };
 
   ({double? perKwh, String currency}) _priceOf(String house) =>
@@ -364,6 +369,106 @@ class EnergyCommands {
         'todayCost': ?cost(totalToday),
         'weekCost': ?cost(totalWeek),
       },
+      'price': _price(house ?? _core.houses.defaultId),
+    };
+  }
+
+  /// The local start of the [period] that [day] is in: the day, its
+  /// Monday, or the first of its month.
+  static DateTime periodStart(DateTime day, String period) => switch (period) {
+    'week' => DateTime(day.year, day.month, day.day - (day.weekday - 1)),
+    'month' => DateTime(day.year, day.month),
+    _ => DateTime(day.year, day.month, day.day),
+  };
+
+  static DateTime _nextStart(DateTime start, String period) => switch (period) {
+    'week' => DateTime(start.year, start.month, start.day + 7),
+    'month' => DateTime(start.year, start.month + 1),
+    _ => DateTime(start.year, start.month, start.day + 1),
+  };
+
+  /// `{period?, count?, house?}`: kWh and cost per `day` (the default),
+  /// `week` (from Monday) or `month`, for the last [count] periods up to
+  /// the one running now (14 days, 8 weeks or 12 months by default), oldest
+  /// first, for the whole house and for each plug, with the price. Cost is
+  /// left out while no price is set. Totals are kept [energyKeepDays] days.
+  Future<Map<String, Object?>> cost(Map<String, Object?> args) async {
+    final period = optStringArg(args, 'period') ?? 'day';
+    if (!energyPeriods.contains(period)) {
+      throw ApiError('invalid', 'period must be day, week or month');
+    }
+    final most = switch (period) {
+      'week' => 57,
+      'month' => 13,
+      _ => energyKeepDays,
+    };
+    final count =
+        optIntArg(args, 'count') ??
+        switch (period) {
+          'week' => 8,
+          'month' => 12,
+          _ => 14,
+        };
+    if (count < 1 || count > most) {
+      throw ApiError('invalid', 'count must be 1 to $most for a $period');
+    }
+    final house = _core.houses.resolve(args['house']);
+    final p = _priceOf(house ?? _core.houses.defaultId);
+    double? money(double kwh) =>
+        p.perKwh == null ? null : _round(kwh * p.perKwh!, 2);
+    final now = DateTime.now();
+    final starts = <DateTime>[periodStart(now, period)];
+    while (starts.length < count) {
+      final first = starts.first;
+      starts.insert(
+        0,
+        periodStart(DateTime(first.year, first.month, first.day - 1), period),
+      );
+    }
+    final totals = List<double>.filled(count, 0);
+    final rows = <Map<String, Object?>>[];
+    for (final d in await DriftDeviceStore(_core.db).all()) {
+      if (house != null && !_core.houses.thingIn(d.id, house)) continue;
+      final perDay = meter.days[d.id];
+      if (perDay == null || perDay.isEmpty) continue;
+      final kwh = List<double>.filled(count, 0);
+      for (final e in perDay.entries) {
+        final day = DateTime.tryParse(e.key);
+        if (day == null || day.isBefore(starts.first)) continue;
+        final start = periodStart(day, period);
+        final i = starts.indexWhere((s) => s.isAtSameMomentAs(start));
+        if (i >= 0) kwh[i] += e.value;
+      }
+      final sum = kwh.fold(0.0, (a, b) => a + b);
+      for (var i = 0; i < count; i++) {
+        totals[i] += kwh[i];
+      }
+      rows.add({
+        'id': d.id,
+        'name': d.name,
+        'kwh': _round(sum),
+        'cost': ?money(sum),
+        'points': [
+          for (var i = 0; i < count; i++)
+            {'start': dayKey(starts[i]), 'kwh': _round(kwh[i])},
+        ],
+      });
+    }
+    rows.sort((a, b) => (b['kwh'] as double).compareTo(a['kwh'] as double));
+    final all = totals.fold(0.0, (a, b) => a + b);
+    return {
+      'period': period,
+      'points': [
+        for (var i = 0; i < count; i++)
+          {
+            'start': dayKey(starts[i]),
+            'end': dayKey(_nextStart(starts[i], period)),
+            'kwh': _round(totals[i]),
+            'cost': ?money(totals[i]),
+          },
+      ],
+      'total': {'kwh': _round(all), 'cost': ?money(all)},
+      'devices': rows,
       'price': _price(house ?? _core.houses.defaultId),
     };
   }

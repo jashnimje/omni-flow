@@ -507,7 +507,7 @@ class HistoryEntry {
       key == onlineKey && value is bool ? value as bool : null;
 }
 
-enum PresenceSource { wifi, ble, hub, manual, unknown }
+enum PresenceSource { wifi, ble, gps, hub, manual, unknown }
 
 /// Where a person is and what decided it, from the person thing's state.
 class Presence {
@@ -831,10 +831,14 @@ class AutomationTemplate {
     this.category,
     this.icon,
     this.color,
+    this.user = false,
+    this.imported = false,
   });
 
   factory AutomationTemplate.fromJson(Json json) => AutomationTemplate(
     id: '${json['id']}',
+    user: json['user'] == true,
+    imported: json['imported'] == true,
     name: '${json['name'] ?? json['id']}',
     description: '${json['description'] ?? ''}',
     category: json['category'] as String?,
@@ -863,8 +867,16 @@ class AutomationTemplate {
   final String? icon;
   final String? color;
 
+  /// Whether the user saved it, from an automation or a shared file.
+  final bool user;
+
+  /// Whether it came from a shared file, so what is saved from it waits
+  /// for approval where it runs commands.
+  final bool imported;
+
   /// The gallery's groups, in the order it shows them.
   static const categories = [
+    'Your templates',
     'Arrive and leave',
     'Morning and night',
     'Watch and listen',

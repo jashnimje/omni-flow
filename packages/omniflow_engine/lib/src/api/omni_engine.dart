@@ -9,14 +9,17 @@ import 'android_pair_commands.dart';
 import 'api_error.dart';
 import 'automation_commands.dart';
 import 'automation_diagram.dart';
+import 'automation_share.dart';
 import 'backup_commands.dart';
 import 'board_commands.dart';
 import 'clock_words.dart' show callHour12, hour12Arg, withHour12;
 import 'board_runtime.dart';
 import 'command_args.dart';
 import 'device_commands.dart';
+import 'device_history.dart' show historySeries;
 import 'device_move_commands.dart';
 import 'engine_core.dart';
+import 'flash_commands.dart';
 import 'engine_flow_host.dart';
 import 'error_of.dart';
 import 'flow_commands.dart';
@@ -27,6 +30,10 @@ import 'home_stats_commands.dart';
 import 'host_key_commands.dart';
 import 'hub_runtime.dart';
 import 'link_commands.dart';
+import 'mode_commands.dart' show HomeFile;
+import 'mqtt_brokers.dart';
+import 'webhooks.dart';
+import 'logbook.dart';
 import 'nfc_tags.dart';
 import 'organize_commands.dart';
 import 'pairing_commands.dart';
@@ -34,6 +41,7 @@ import 'rule_parse.dart';
 import 'rule_words_commands.dart';
 import 'suggestions.dart';
 import 'rules_core_commands.dart';
+import 'serial_commands.dart';
 import 'phone_actions.dart';
 import 'smart_home.dart';
 import 'state_commands.dart';
@@ -44,6 +52,7 @@ import 'tv_pointer_commands.dart';
 import '../dag/flow_engine.dart';
 import '../devices/adb/adb_channel.dart';
 import '../devices/board.dart';
+import '../devices/board_signing.dart';
 import '../devices/channels.dart';
 import '../devices/device_service.dart';
 import '../devices/discovery.dart';
@@ -168,7 +177,12 @@ class OmniEngine {
         tuya: tuyaDiscovery ?? TuyaDiscovery(tap: tap),
         mdns: mdns,
       );
-      final udpJson = UdpJsonChannel(udp, secrets: secrets);
+      // A board this engine set up over USB is sent only signed commands.
+      final udpJson = UdpJsonChannel(
+        udp,
+        secrets: secrets,
+        signer: BoardSigner(secrets),
+      );
       final mqtt = MqttChannel(secrets, tap: tap);
       final boardChannel = BoardChannel(udp: udpJson, serial: serial);
       final http = HttpChannel(tap: tap, secrets: secrets);
@@ -246,8 +260,33 @@ class OmniEngine {
         runScene: (id) => engine!.handle('scene.run', {'id': id}),
       );
       engine._agentAccess = AgentAccessStore(home);
+      final share = engine._share = AutomationShare(
+        engine._core,
+        home,
+        call: engine.handle,
+      );
+      await share.templates.load();
+      engine._automationCommands.userTemplates = share.templates;
       engine._homeLocation = HomeLocationStore(home);
       engine.flows.homeLocation = await engine._homeLocation.read();
+      // Brokers and webhooks first: the automations that name them are
+      // checked against them.
+      final brokers = engine._mqtt = MqttBrokers(engine._core, HomeFile(home));
+      await brokers.load();
+      engine._closers.add(brokers.close);
+      final webhooks = engine._webhooks = Webhooks(
+        home,
+        emit: engine._core.emit,
+        track: engine._core.track,
+      );
+      await webhooks.open();
+      engine._closers.add(webhooks.close);
+      engine._stored
+        ..mqttBrokers = (() => brokers.ids)
+        ..webhooks = (() => webhooks.ids);
+      engine._automationCommands.webhookNames = () => {
+        for (final h in webhooks.all) h.id: h.name,
+      };
       final built = engine;
       built._smartHome = SmartHome(
         built._core,
@@ -277,6 +316,7 @@ class OmniEngine {
       await engine._things.reload(quiet: true, restore: true);
       await engine._stored.migrateStored();
       await engine._stored.loadState();
+      await brokers.open();
       final host = HostPresence(
         engine._core,
         householdPerson: engine._things.householdPerson,
@@ -293,6 +333,10 @@ class OmniEngine {
         exportBackup: () => built._backupCommands.export(const {}),
       );
       engine._closers.add(engine._house.close);
+      engine._closers.insert(0, engine._serialCommands.closeAll);
+      engine._backupCommands
+        ..mqttBackup = brokers.backupJson
+        ..restoreMqtt = brokers.restore;
       return engine;
     } catch (_) {
       if (engine != null) {
@@ -378,6 +422,8 @@ class OmniEngine {
     _linkCommands,
   );
   late final _boardCommands = BoardCommands(_core, _boards);
+  late final _flashCommands = FlashCommands(_core);
+  late final _serialCommands = SerialCommands(_core);
   late final _deviceCommands = DeviceCommands(
     _core,
     _boards,
@@ -448,6 +494,12 @@ class OmniEngine {
       _hub.startWizPush(listenPort: listenPort);
 
   late final AgentAccessStore _agentAccess;
+  late final MqttBrokers _mqtt;
+  late final Webhooks _webhooks;
+
+  /// The hub's webhooks, which `omni hub` serves with a [WebhookServer].
+  Webhooks get webhooks => _webhooks;
+  late final AutomationShare _share;
   late final PhoneActions _phone;
 
   /// A capability that would make a flow wait for approval (a host
@@ -692,10 +744,25 @@ class OmniEngine {
     'board.describe': _boardCommands.describe,
     'board.pins': _boardCommands.pins,
     'board.setup': _boardCommands.setup,
-    'board.flash': _boardCommands.flash,
-    'board.ports': _boardCommands.ports,
+    'board.flash': _flashCommands.flash,
+    'board.erase': _flashCommands.erase,
+    'board.ports': _flashCommands.ports,
+    'serial.ports': _serialCommands.ports,
+    'serial.open': _serialCommands.open,
+    'serial.write': _serialCommands.write,
+    'serial.set': _serialCommands.set,
+    'serial.close': _serialCommands.close,
+    'serial.send': _serialCommands.send,
     'board.periph': _boardCommands.periph,
+    'board.scan': _boardCommands.scan,
+    'board.sensor': _boardCommands.sensor,
+    'board.learn': _boardCommands.learn,
+    'board.button': _boardCommands.button,
+    'board.sleep': _boardCommands.sleep,
+    'board.wake': _boardCommands.wake,
+    'board.update': _boardCommands.update,
     ..._automationCommands.commands,
+    ..._share.commands,
     'thing.add': _addCommands.add,
     'wiz.import': _wizImport.run,
     'thing.next': _deviceCommands.next,
@@ -726,6 +793,8 @@ class OmniEngine {
     'phone.wifi': _stateCommands.phoneWifi,
     'phone.ble': _stateCommands.phoneBle,
     'phone.battery': _stateCommands.phoneBattery,
+    'phone.geofence': _stateCommands.phoneGeofence,
+    'phone.location': _stateCommands.phoneLocation,
     'phone.app': _stateCommands.phoneApp,
     'phone.notification': _stateCommands.phoneNotification,
     'phone.bluetooth': _stateCommands.phoneBluetooth,
@@ -746,6 +815,8 @@ class OmniEngine {
     'device.pair': _pairingCommands.pair,
     'device.hostkey': _hostKeyCommands.hostKey,
     'device.history': _core.history.history,
+    'device.history.series': (args) => historySeries(_core, args),
+    ...LogbookCommands(_core).commands,
     ..._organizeCommands.commands,
     ..._core.houses.commands,
     ..._house.commands,
@@ -758,6 +829,8 @@ class OmniEngine {
     ...DeviceMoveCommands(_core, handle).commands,
     ...AutomationDiagramCommands(_core, _automationCommands).commands,
     ..._smartHome.commands,
+    ..._mqtt.commands,
+    ..._webhooks.commands,
     ..._backupCommands.commands,
     'secret.set': _deviceCommands.secretSet,
     'web.secret.set': _deviceCommands.webSecretSet,
@@ -877,6 +950,10 @@ class OmniEngine {
     'weather.add',
     'board.setup',
     'board.provision',
+    'board.learn',
+    'board.button',
+    'board.sensor',
+    'board.sleep',
     'config.import',
   };
 

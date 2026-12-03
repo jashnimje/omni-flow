@@ -202,7 +202,12 @@ class _BoardPageState extends ConsumerState<BoardPage> {
     }
     final info = _info?.value;
     final failed = _info != null && !_info!.ok;
-    final online = device['online'] != false && (info?.live ?? !failed);
+    // A battery board in deep sleep is asleep, not missing: it wakes on its
+    // own, reports and sleeps again.
+    final asleep = device['asleep'] == true;
+    final wakesAt = DateTime.tryParse('${device['wakesAt']}');
+    final online =
+        asleep || (device['online'] != false && (info?.live ?? !failed));
     final pins = NamedPin.ofDevice(device);
     final state = DeviceView(device).state;
     return RefreshIndicator(
@@ -219,7 +224,15 @@ class _BoardPageState extends ConsumerState<BoardPage> {
           ),
         ],
         banners: [
-          if (failed)
+          if (asleep)
+            OmniBanner.info(
+              key: const ValueKey('board-asleep'),
+              'The board is asleep to save its battery. It wakes'
+              '${wakesAt == null ? '' : ' at ${timeOfDayText(ref.watch(hour12Provider), wakesAt.toLocal())}'}, '
+              'sends its readings and sleeps again, and takes commands '
+              'while it is awake.',
+            )
+          else if (failed)
             OmniBanner.error(
               key: const ValueKey('board-offline'),
               'The board is not answering, so OmniFlow cannot read what it '
@@ -240,7 +253,9 @@ class _BoardPageState extends ConsumerState<BoardPage> {
           key: const ValueKey('board-hero'),
           tone: online ? HeroTone.accent : HeroTone.problem,
           title:
-              '${boardTypeLabel(info?.board)} · ${_info == null
+              '${boardTypeLabel(info?.board)} · ${asleep
+                  ? 'asleep'
+                  : _info == null
                   ? 'reading'
                   : online
                   ? 'online'
@@ -302,6 +317,17 @@ class _BoardPageState extends ConsumerState<BoardPage> {
                     : null,
                 onTap: () => _pinSheet(device, p),
               ),
+          if (_readings(state) case final readings
+              when readings.isNotEmpty) ...[
+            const OmniSectionHeader('Readings'),
+            for (final (key, label, value) in readings)
+              OmniListRow(
+                key: ValueKey('reading-$key'),
+                icon: OmniIcons.board,
+                title: label,
+                value: value,
+              ),
+          ],
           if (info != null && info.periphTypes.isNotEmpty) ...[
             const OmniSectionHeader('Extras'),
             for (final type in _extraTypes(info))
@@ -325,6 +351,37 @@ class _BoardPageState extends ConsumerState<BoardPage> {
       ),
     );
   }
+
+  /// What each sensor reads, as the engine keeps it in the board's state
+  /// (`bme280_temperature`), with the reading's unit.
+  static const _sensorReadings = {
+    'dht22': ['temperature', 'humidity'],
+    'ds18b20': ['temperature'],
+    'bme280': ['temperature', 'humidity', 'pressure'],
+    'sht3x': ['temperature', 'humidity'],
+    'aht20': ['temperature', 'humidity'],
+    'bh1750': ['lux'],
+  };
+  static const _units = {
+    'temperature': '°C',
+    'humidity': '%',
+    'pressure': 'hPa',
+    'lux': 'lx',
+  };
+
+  /// The sensor readings in [state], as key, label and value with its unit.
+  static List<(String, String, String)> _readings(Map<String, Object?> state) =>
+      [
+        for (final MapEntry(key: type, value: names) in _sensorReadings.entries)
+          for (final name in names)
+            if (state['${type}_$name'] case final num value)
+              (
+                '${type}_$name',
+                '${name[0].toUpperCase()}${name.substring(1)} · '
+                    '${type.toUpperCase()}',
+                '$value ${_units[name]}',
+              ),
+      ];
 
   /// IR, RF, then one NFC reader row: the type set now, or the first the
   /// firmware knows.

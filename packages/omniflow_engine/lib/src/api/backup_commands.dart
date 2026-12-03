@@ -92,6 +92,11 @@ class BackupCommands {
   /// backup of every house gives each record its `house`, lists the houses,
   /// and keeps each house's settings under `houseSettings`. Either reads
   /// back on an engine from before houses, as the first house's home.
+  /// What a backup keeps of the MQTT brokers (never their passwords), and
+  /// how a restore puts them back. Set by the engine.
+  Map<String, Object?> Function()? mqttBackup;
+  Future<void> Function(Object? json)? restoreMqtt;
+
   Future<Map<String, Object?>> export(Map<String, Object?> args) async {
     final houses = _core.houses;
     final only = houses.resolve(args['house']);
@@ -141,6 +146,7 @@ class BackupCommands {
             if (inHouse(variableHouses[e.key])) e.key: e.value,
         },
         'home': _homeJson(settingsHouse),
+        'mqtt': ?mqttBackup?.call(),
         if (only != null)
           'house': {'id': only, 'name': houses.nameOf(only)}
         else ...{
@@ -902,6 +908,10 @@ class BackupCommands {
         : replace
         ? null
         : here;
+
+    // The brokers come back before the automations that name them are
+    // checked. Their passwords are not in a backup.
+    if (backup['mqtt'] case final Object mqtt) await restoreMqtt?.call(mqtt);
 
     // Every automation is checked against the home the import makes: its
     // things, the other automations it runs, and the location it brings.

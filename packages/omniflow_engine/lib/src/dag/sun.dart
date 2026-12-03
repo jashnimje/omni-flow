@@ -158,3 +158,60 @@ DateTime? previousSunTrigger(
 DateTime _dayOf(DateTime now, int add) => now.isUtc
     ? DateTime.utc(now.year, now.month, now.day + add, 12)
     : DateTime(now.year, now.month, now.day + add, 12);
+
+/// Whether the sun stays up the whole calendar day of [day] at [home]
+/// (true), stays down (false), or rises and sets (null), at local noon.
+bool? sunUpAllDay(DateTime day, HomeLocation home) {
+  if (sunEventOn(day, SunEvent.sunrise, home) != null ||
+      sunEventOn(day, SunEvent.sunset, home) != null) {
+    return null;
+  }
+  // No event: the sun's height at noon says which. The sun is highest at
+  // noon, and its declination is near the season's: north of the equator
+  // it is up all day in June and down all day in December.
+  final dayOfYear = day.difference(DateTime(day.year)).inDays + 1;
+  final declination = -23.44 * math.cos(2 * math.pi / 365 * (dayOfYear + 10));
+  final noonHeight = 90 - (home.latitude - declination).abs();
+  return noonHeight > 0;
+}
+
+/// Whether [now] is inside the sun window from [after] (moved by
+/// [afterOffset] minutes) to the next [before] (moved by [beforeOffset]):
+/// after sunset and before sunrise is the dark of the night. The start
+/// is inside and the end is not, as with a time window. On a day with no
+/// sunrise or sunset (polar day or night) a daylight window holds while
+/// the sun stays up and a dark one while it stays down.
+bool inSunWindow(
+  DateTime now,
+  HomeLocation home, {
+  required SunEvent after,
+  required SunEvent before,
+  int afterOffset = 0,
+  int beforeOffset = 0,
+}) {
+  DateTime? at(int add, SunEvent event, int offset) =>
+      sunEventOn(_dayOf(now, add), event, home)?.add(Duration(minutes: offset));
+  // The latest start at or before now, over the days an offset of up to
+  // twelve hours can reach.
+  DateTime? start;
+  for (var add = -2; add <= 1; add++) {
+    final t = at(add, after, afterOffset);
+    if (t != null && !t.isAfter(now) && (start == null || t.isAfter(start))) {
+      start = t;
+    }
+  }
+  if (start == null) {
+    final up = sunUpAllDay(now, home);
+    if (up == null) return false;
+    return up == (after == SunEvent.sunrise);
+  }
+  // The first end after that start.
+  DateTime? end;
+  for (var add = -2; add <= 3; add++) {
+    final t = at(add, before, beforeOffset);
+    if (t != null && t.isAfter(start) && (end == null || t.isBefore(end))) {
+      end = t;
+    }
+  }
+  return end == null || now.isBefore(end);
+}

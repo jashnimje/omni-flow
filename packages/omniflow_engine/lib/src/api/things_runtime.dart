@@ -32,12 +32,13 @@ ZoneSpec zoneOfPlace(Device place) => ZoneSpec.parse({
   'name': place.name,
   'ble': ?place.settings['ble'],
   'wifi': ?place.settings['wifi'],
+  'geo': ?place.settings['geo'],
 }, requireInput: false);
 
 /// What last decided whether the household person is home, as the person
 /// thing reports it in `homeSource`. `hub` is a hub that sees the phone,
-/// which no input reports yet.
-const presenceSources = ['wifi', 'ble', 'hub', 'manual'];
+/// which no input reports yet, and `gps` the phone's location.
+const presenceSources = ['wifi', 'ble', 'gps', 'hub', 'manual'];
 
 /// The state a new virtual thing starts with, so its first real reading is
 /// a change and not the first time the key appears.
@@ -148,6 +149,7 @@ class ThingsRuntime {
       settings: {
         'ble': ?json['ble'],
         'wifi': ?json['wifi'],
+        'geo': ?json['geo'],
         if (zoneId != null && zoneId != id) 'zone': zoneId,
       },
       state: state ?? initialThingState(placeDriverId),
@@ -214,6 +216,7 @@ class ThingsRuntime {
     'id': place.id,
     'ble': ?place.settings['ble'],
     'wifi': ?place.settings['wifi'],
+    'geo': ?place.settings['geo'],
   }, requireInput: false);
 
   /// The input behind the readings being applied now, one of
@@ -484,6 +487,51 @@ class ThingsRuntime {
     await _apply(presence.tracker.bleReading(name, rssi, at), presence, person);
   }
 
+  /// The phone's own geofence for the place answering to [zone] (a zone or
+  /// place id) said the phone [entered] or left it. Throws `not_found` for
+  /// no such place, and `invalid` for a place with no geo circle.
+  Future<void> geofence(
+    String zone,
+    bool entered,
+    DateTime at, {
+    String? phoneId,
+  }) async {
+    final place =
+        _places[zone] ??
+        _places.values.where((p) => zoneIdOf(p) == zone).firstOrNull ??
+        (throw ApiError('not_found', 'no place $zone'));
+    if (place.settings['geo'] is! Map) {
+      throw ApiError('invalid', '${place.id} has no area on the map');
+    }
+    await phone(phoneId);
+    final (presence, person) = await _presenceFor(phoneId);
+    _source = 'gps';
+    await _apply(
+      presence.tracker.geofence(place.id, entered, at),
+      presence,
+      person,
+    );
+  }
+
+  /// A location fix from a phone. Only which places it is inside is kept:
+  /// the position itself is not stored anywhere.
+  Future<void> location(
+    double latitude,
+    double longitude,
+    DateTime at, {
+    double? accuracyM,
+    String? phoneId,
+  }) async {
+    await phone(phoneId);
+    final (presence, person) = await _presenceFor(phoneId);
+    _source = 'gps';
+    await _apply(
+      presence.tracker.location(latitude, longitude, at, accuracyM: accuracyM),
+      presence,
+      person,
+    );
+  }
+
   /// About once a second, so a beacon that went quiet ends in an exit.
   ///
   /// Async, so a failure is a failed future the hub tracks, never a throw
@@ -638,6 +686,11 @@ class ThingsRuntime {
       'needBle': [
         for (final id in zones.zonesNeedingBle)
           if (_places[id] case final p?) zoneIdOf(p) else id,
+      ],
+      // The places the phone registers its geofences for.
+      'needGeo': [
+        for (final z in zones.geoZones)
+          if (_places[z.id] case final p?) zoneIdOf(p) else z.id,
       ],
     };
   }

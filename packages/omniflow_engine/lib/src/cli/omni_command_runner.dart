@@ -9,6 +9,7 @@ import 'package:mcp_dart/mcp_dart.dart' show StdioServerTransport;
 import '../api/adb_phone_connection.dart';
 import '../api/local_client.dart';
 import '../api/local_server.dart';
+import '../api/webhooks.dart' show WebhookServer;
 import '../api/omni_engine.dart';
 import '../api/phone_actions.dart' show phoneReadingVerbs;
 import '../devices/board.dart' show boardPeriphTypes, isSerialHost;
@@ -20,13 +21,19 @@ import '../transports/packet_tap.dart';
 import '../version.dart';
 import '../api/ssh_hub_client.dart';
 import 'add_cli.dart';
+import 'backup_cli.dart';
 import 'hub_cli.dart';
 import 'one_shot.dart';
 import 'house_cli.dart';
 import 'house_view.dart';
+import 'logbook_cli.dart';
 import 'organize_cli.dart';
+import 'board_cli.dart';
 import 'parity_cli.dart';
 import 'rule_cli.dart';
+import 'security_cli.dart';
+import 'message_cli.dart';
+import 'share_cli.dart';
 import 'tv_cli.dart';
 import 'wiz_cli.dart';
 
@@ -232,8 +239,16 @@ class OmniCommandRunner extends CommandRunner<int> {
       ]),
     );
     addCommand(
+      _Group(
+        'serial',
+        'A serial terminal on a USB or Bluetooth serial board.',
+        serialVerbs(),
+      ),
+    );
+    addCommand(
       _Group('board', 'Set up OmniFlow boards and name their pins.', [
         ...boardFlashVerbs(),
+        ...boardPartVerbs(),
         _BoardSetup(),
         _BoardPeriph(),
         _BoardPin(),
@@ -293,12 +308,18 @@ class OmniCommandRunner extends CommandRunner<int> {
     addCommand(timerCommand());
     addCommand(alertsCommand());
     addCommand(automationCommand());
+    addCommand(ShareCommand());
     addCommand(presenceCommand());
     addCommand(energyCommand());
+    addCommand(logbookCommand());
+    addCommand(historyCommand());
     addCommand(weatherCommand());
     addCommand(sunlightCommand());
     addCommand(awayCommand());
     addCommand(houseCommand());
+    addCommand(securityCommand());
+    addCommand(mqttCommand());
+    addCommand(webhookCommand());
     String id(List<String> rest) => _one(rest, 'ID');
     addCommand(
       _Group('flow', 'Validate, save, run and inspect flows.', [
@@ -456,6 +477,38 @@ class OmniCommandRunner extends CommandRunner<int> {
         _BleReading(
           'One BLE reading: omni phone ble OMNI_PICO_DESK -55',
           'phone.ble',
+        ),
+        _ApiCommand(
+          'geofence',
+          'The phone went in or out of a place\'s area on the map: '
+              'omni phone geofence home entered',
+          'phone.geofence',
+          (rest, _) async {
+            if (rest.length != 2 ||
+                !const {'entered', 'exited'}.contains(rest[1])) {
+              throw UsageException('needs PLACE entered|exited', '');
+            }
+            return {'zone': rest[0], 'event': rest[1]};
+          },
+          usage: 'PLACE entered|exited',
+        ),
+        _ApiCommand(
+          'location',
+          'A location fix, kept only as which places it is in: '
+              'omni phone location 52.37 4.89 [ACCURACY_M]',
+          'phone.location',
+          (rest, _) async {
+            final numbers = [for (final r in rest) num.tryParse(r)];
+            if (rest.length < 2 || rest.length > 3 || numbers.contains(null)) {
+              throw UsageException('needs LATITUDE LONGITUDE [ACCURACY_M]', '');
+            }
+            return {
+              'latitude': numbers[0],
+              'longitude': numbers[1],
+              if (rest.length == 3) 'accuracyM': numbers[2],
+            };
+          },
+          usage: 'LATITUDE LONGITUDE [ACCURACY_M]',
         ),
         _ApiCommand(
           'battery',
@@ -646,6 +699,7 @@ class OmniCommandRunner extends CommandRunner<int> {
           },
           usage: 'on|off|now',
         ),
+        BackupScheduleCommand(),
       ]),
     );
     addCommand(
@@ -1580,11 +1634,19 @@ class _Hub extends Command<int> {
         .where((e) => !quiet && e['event'] != 'packet.captured')
         .listen((e) => omni.out.writeln(jsonEncode(e)));
     LocalServer? server;
+    WebhookServer? webhooks;
     try {
       server = await LocalServer.start(
         engine,
         home: omni.home,
         path: omni.socketPath,
+      );
+      // Only the hub listens for webhooks, on this computer unless its
+      // owner chose a private network address.
+      webhooks = await WebhookServer.start(
+        engine.webhooks,
+        engine.events,
+        engine.flows.webhookCalled,
       );
       final started = await engine.handle('hub.start', {
         'wizPort': wizPort,
@@ -1599,12 +1661,16 @@ class _Hub extends Command<int> {
           'event': 'hub.started',
           'flows': started['flows'],
           'socket': server.path,
+          if (webhooks.bound case final b?)
+            'webhooks': 'http://${b.address}:${b.port}',
+          'webhooksProblem': ?webhooks.problem,
         }),
       );
       await _untilStopped(seconds);
       return 0;
     } finally {
       await subscription.cancel();
+      await webhooks?.close();
       await server?.close();
       await engine.close();
     }
@@ -1726,7 +1792,15 @@ class _BoardPeriph extends _ApiCommand {
       ..addMultiOption(
         'pin',
         valueHelp: 'NAME=GPIO',
-        help: 'One pin: tx for ir and rf, ss and rst for nfc_rc522.',
+        help:
+            'One pin: tx for ir and rf, ss and rst for nfc_rc522, data for '
+            'dht22, ds18b20 and ws2812, rx for ir_rx and rf_rx. I2C sensors '
+            'take none.',
+      )
+      ..addOption('count', help: 'How many LEDs a ws2812 strip has.')
+      ..addOption(
+        'address',
+        help: 'An I2C sensor\'s address, when its address pin picks the other one.',
       )
       ..addFlag('clear', negatable: false, help: 'Take the peripheral off.');
   }
@@ -1746,11 +1820,24 @@ class _BoardPeriph extends _ApiCommand {
       }
       pins[p.substring(0, at)] = gpio;
     }
+    int? number(String name) {
+      final text = a.option(name);
+      if (text == null) return null;
+      final value = int.tryParse(
+        text.startsWith('0x') ? text.substring(2) : text,
+        radix: text.startsWith('0x') ? 16 : 10,
+      );
+      if (value == null) throw UsageException('--$name is a number', usage);
+      return value;
+    }
+
     final target = a.rest[0];
     return {
       if (isSerialHost(target)) 'port': target else 'id': target,
       'type': a.rest[1],
       if (pins.isNotEmpty) 'pins': pins,
+      'count': ?number('count'),
+      'address': ?number('address'),
       if (a.flag('clear')) 'clear': true,
     };
   }

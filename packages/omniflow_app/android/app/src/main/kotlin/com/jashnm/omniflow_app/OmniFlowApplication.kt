@@ -21,10 +21,13 @@ class OmniFlowApplication : Application() {
         moveServiceChannel()
         FlutterForegroundTaskPlugin.addTaskLifecycleListener(MulticastLockBridge(this))
         FlutterForegroundTaskPlugin.addTaskLifecycleListener(PhoneSensorsBridge(this))
+        FlutterForegroundTaskPlugin.addTaskLifecycleListener(GeofenceBridge(this))
         FlutterForegroundTaskPlugin.addTaskLifecycleListener(NotifyBridge(this))
         FlutterForegroundTaskPlugin.addTaskLifecycleListener(UsbSerialBridge(this))
+        FlutterForegroundTaskPlugin.addTaskLifecycleListener(BluetoothSerialBridge(this))
         FlutterForegroundTaskPlugin.addTaskLifecycleListener(PhoneActionsBridge(this))
         FlutterForegroundTaskPlugin.addTaskLifecycleListener(PowerBridge(this))
+        FlutterForegroundTaskPlugin.addTaskLifecycleListener(BackupFolderBridge(this))
         registerActivityLifecycleCallbacks(Visible)
     }
 

@@ -1,5 +1,4 @@
-import 'dart:io';
-import 'dart:typed_data';
+import 'dart:math';
 
 import 'api_error.dart';
 import 'board_runtime.dart';
@@ -9,12 +8,10 @@ import '../devices/board.dart';
 import '../devices/channels.dart';
 import '../devices/device.dart';
 import '../devices/device_service.dart';
-import '../devices/flash/esp_rom.dart';
-import '../devices/flash/stk500.dart';
-import '../devices/serial_channel.dart';
 import '../storage/database.dart';
 import '../template/template_renderer.dart';
 import '../transports/udp_transport.dart';
+import 'board_update.dart';
 
 /// The board commands: describe a board, set its pins and bring it to them,
 /// and set up a new board over USB.
@@ -25,100 +22,6 @@ class BoardCommands {
   final BoardRuntime _boards;
 
   DeviceService get _devices => _core.devices;
-
-  /// The chips `board.flash` writes, and the file each takes.
-  static const flashChips = {
-    'esp32':
-        'a .bin made for address 0 (arduino-cli --export-binaries '
-        'gives the merged one)',
-    'esp8266': 'a .bin',
-    'uno': 'an Intel .hex',
-  };
-
-  /// The serial ports a board can be flashed or set up on: the phone's USB
-  /// ports, and a computer's USB serial ports.
-  Future<Map<String, Object?>> ports(Map<String, Object?> args) async => {
-    'ports': [...await usbSerialPorts(), ...?await _core.serial.links?.ports()],
-    'canFlash': _core.serial.links != null,
-  };
-
-  /// `{port, chip, file, offset?}`: writes firmware from [file] to the board
-  /// on the USB [port], then starts it. Progress goes out as
-  /// `board.flashProgress` events. Only ports the platform opens itself
-  /// (the phone's USB) can be flashed, since a flash needs DTR and RTS.
-  Future<Map<String, Object?>> flash(Map<String, Object?> args) async {
-    final port = stringArg(args, 'port');
-    final chip = stringArg(args, 'chip');
-    if (!flashChips.containsKey(chip)) {
-      throw ApiError(
-        'invalid',
-        'chip must be ${flashChips.keys.join(', ')}. A Pico W is flashed '
-            'with its BOOTSEL drive for now',
-      );
-    }
-    final links = _core.serial.links;
-    if (links == null || !isLinkPort(port)) {
-      throw ApiError(
-        'invalid',
-        'only a board on this phone\'s USB can be flashed here. On a '
-            'computer use arduino-cli',
-      );
-    }
-    final file = File(stringArg(args, 'file'));
-    if (!await file.exists()) {
-      throw ApiError('not_found', 'no firmware file ${file.path}');
-    }
-    final Uint8List image;
-    try {
-      image = chip == 'uno'
-          ? parseIntelHex(await file.readAsString())
-          : await file.readAsBytes();
-    } on FlashException catch (e) {
-      throw ApiError('invalid', e.message);
-    }
-    if (image.isEmpty) throw ApiError('invalid', 'the firmware file is empty');
-    final watch = Stopwatch()..start();
-    var last = -1;
-    void progress(String stage, double done) {
-      final percent = (done * 100).floor();
-      if (percent == last && stage == 'Writing') return;
-      last = percent;
-      _core.emit({
-        'event': 'board.flashProgress',
-        'port': port,
-        'stage': stage,
-        'done': done,
-      });
-    }
-
-    return _core.serial.exclusive(port, () async {
-      final link = await links.open(port, 115200);
-      try {
-        String found;
-        if (chip == 'uno') {
-          await Stk500Flasher(link).flash(image, progress: progress);
-          found = 'uno';
-        } else {
-          found = (await EspRomFlasher(link).flash(
-            image,
-            offset: optIntArg(args, 'offset') ?? 0,
-            progress: progress,
-            expect: EspChip.values.byName(chip),
-          )).name;
-        }
-        return {
-          'port': port,
-          'chip': found,
-          'bytes': image.length,
-          'ms': watch.elapsedMilliseconds,
-        };
-      } on FlashException catch (e) {
-        throw ApiError('device_error', e.message);
-      } finally {
-        await link.close();
-      }
-    });
-  }
 
   Future<Map<String, Object?>> provision(Map<String, Object?> args) async {
     final board = await _boards.provisionBoard(stringArg(args, 'id'));
@@ -161,7 +64,11 @@ class BoardCommands {
       'live': live,
       'seenAt': ?seenAt?.toIso8601String(),
       'describe': describe,
-      'warnings': strappingPinWarnings(boardPinsOf(device, manifest), describe),
+      'secure': describe['key'] != false,
+      'warnings': [
+        ...boardKeyWarnings(describe),
+        ...strappingPinWarnings(boardPinsOf(device, manifest), describe),
+      ],
       'bootPins': bootPinsOf(describe),
     };
   }
@@ -188,12 +95,14 @@ class BoardCommands {
       final problems = pinsUnsupportedBy(parsed, describe);
       if (problems.isNotEmpty) throw ApiError('invalid', problems.join('; '));
     }
-    final warnings = strappingPinWarnings(
-      parsed,
-      describe ??
-          (await DriftBoardDescribeStore(_core.db).get(id))?.describe ??
-          const {},
-    );
+    final known =
+        describe ??
+        (await DriftBoardDescribeStore(_core.db).get(id))?.describe ??
+        const {};
+    final warnings = [
+      ...boardKeyWarnings(known),
+      ...strappingPinWarnings(parsed, known),
+    ];
     final previous = device.settings;
     await _devices.updateDevice(
       id,
@@ -230,6 +139,13 @@ class BoardCommands {
         await send({'cmd': 'node.set', 'name': name});
         await _renameBoard(port, describe['node'], name);
       }
+      // Firmware that updates over Wi-Fi takes the key an update is signed
+      // with, over USB only, as it takes its Wi-Fi password.
+      final node = name ?? describe['node'];
+      final updates = describe.containsKey('key') && node is String;
+      if (updates) {
+        await send({'cmd': 'key.set', 'key': await _boardKey(node)});
+      }
       if (args['irPin'] is int) {
         await send({'cmd': 'ir.pin', 'pin': args['irPin']});
       }
@@ -262,6 +178,7 @@ class BoardCommands {
         'node': wifi['node'] ?? describe['node'],
         'board': describe['board'],
         'fw': describe['fw'],
+        'updates': updates,
         'wifi': {
           'configured': wifi['configured'] == true,
           'connected': wifi['connected'] == true,
@@ -336,38 +253,23 @@ class BoardCommands {
     if (pins.values.any((v) => v is! int)) {
       throw ApiError('invalid', 'pins maps a name to a GPIO number');
     }
+    // An LED strip's length, and an I2C sensor's address when its address
+    // pin picks the other one.
+    final count = optIntArg(args, 'count');
+    final address = optIntArg(args, 'address');
+    if (clear && (count != null || address != null)) {
+      throw ApiError('invalid', 'clear takes no count or address');
+    }
     final command = clear
         ? {'cmd': 'periph.clear', 'type': type}
-        : {'cmd': 'periph.set', 'type': type, 'pins': pins};
-    final id = optStringArg(args, 'id');
-    final port = optStringArg(args, 'port');
-    if ((id == null) == (port == null)) {
-      throw ApiError('invalid', 'needs id (a board on USB) or port');
-    }
-    final Map<String, Object?> describe;
-    final List<String> devices;
-    if (id != null) {
-      final board = await _board(id);
-      if (!isSerialHost(board.host)) {
-        throw ApiError(
-          'invalid',
-          'a board takes peripherals over USB only. Plug $id in and pass '
-              'its port',
-        );
-      }
-      await _devices.sendCommand(id, command);
-      describe = await _boards.describeBoard(id);
-      devices = [id];
-    } else {
-      describe = await _onPort(port!, (send, _) async {
-        await send(command);
-        return boardDescribeOf(await send(const {'cmd': 'describe'}));
-      });
-      devices = await _boardsNamed(describe['node']);
-      for (final d in devices) {
-        await _boards.rememberDescribe(d, describe);
-      }
-    }
+        : {
+            'cmd': 'periph.set',
+            'type': type,
+            'pins': pins,
+            'count': ?count,
+            'address': ?address,
+          };
+    final (describe, devices) = await _overUsb(args, command, 'peripherals');
     return {
       'type': type,
       'cleared': clear,
@@ -377,6 +279,297 @@ class BoardCommands {
       'devices': devices,
     };
   }
+
+  /// Sends a setup command the firmware takes over USB only, to the board
+  /// device [args] `id` on USB or the board on the USB `port`, and reads
+  /// its describe back. Returns it with the board devices it belongs to.
+  Future<(Map<String, Object?>, List<String>)> _overUsb(
+    Map<String, Object?> args,
+    Map<String, Object?> command,
+    String what,
+  ) async {
+    final id = optStringArg(args, 'id');
+    final port = optStringArg(args, 'port');
+    if ((id == null) == (port == null)) {
+      throw ApiError('invalid', 'needs id (a board on USB) or port');
+    }
+    if (id != null) {
+      final board = await _board(id);
+      if (!isSerialHost(board.host)) {
+        throw ApiError(
+          'invalid',
+          'a board takes $what over USB only. Plug $id in and pass its port',
+        );
+      }
+      await _devices.sendCommand(id, command);
+      return (await _boards.describeBoard(id), [id]);
+    }
+    final describe = await _onPort(port!, (send, _) async {
+      await send(command);
+      return boardDescribeOf(await send(const {'cmd': 'describe'}));
+    });
+    final devices = await _boardsNamed(describe['node']);
+    for (final d in devices) {
+      await _boards.rememberDescribe(d, describe);
+    }
+    return (describe, devices);
+  }
+
+  /// The key this engine signs [node]'s updates with, made the first time.
+  Future<String> _boardKey(String node) async {
+    final stored = await _core.secrets.read(boardKeySecret(node));
+    if (stored != null && RegExp(r'^[0-9a-f]{64}$').hasMatch(stored)) {
+      return stored;
+    }
+    final random = Random.secure();
+    final key = [
+      for (var i = 0; i < 32; i++)
+        random.nextInt(256).toRadixString(16).padLeft(2, '0'),
+    ].join();
+    await _core.secrets.write(boardKeySecret(node), key);
+    return key;
+  }
+
+  /// `{id}`: the addresses that answer on the board's I2C bus, each with
+  /// the part that usually sits there.
+  Future<Map<String, Object?>> scan(Map<String, Object?> args) async {
+    final id = stringArg(args, 'id');
+    await _board(id);
+    final reply =
+        (await _devices.sendCommand(id, const {'cmd': 'i2c.scan'})).json ??
+        const {};
+    return {
+      'id': id,
+      'sda': reply['sda'],
+      'scl': reply['scl'],
+      'found': reply['found'] ?? const [],
+    };
+  }
+
+  /// `{id, type, every}`: how often a sensor on the board reads, in
+  /// seconds (1 to 43200, 2 or more for a DHT22). Kept in the device's
+  /// settings and sent each time the board is set up.
+  Future<Map<String, Object?>> sensor(Map<String, Object?> args) async {
+    final id = stringArg(args, 'id');
+    final type = stringArg(args, 'type');
+    final every = optIntArg(args, 'every');
+    if (!boardSensorReadings.containsKey(type)) {
+      throw ApiError(
+        'invalid',
+        'type is a sensor: ${boardSensorReadings.keys.join(', ')}',
+      );
+    }
+    if (every == null || every < (type == 'dht22' ? 2 : 1) || every > 43200) {
+      throw ApiError(
+        'invalid',
+        'every is 1 to 43200 seconds, 2 or more for the DHT22',
+      );
+    }
+    final device = await _board(id);
+    final periph = device.settings['periph'];
+    if (periph is List && !periph.contains(type)) {
+      throw ApiError(
+        'invalid',
+        'the board has no $type: set it up with omni board periph',
+      );
+    }
+    await _devices.updateDevice(id, (d) {
+      final old = d.settings[boardSensorEverySetting];
+      return d.copyWith(
+        settings: {
+          ...d.settings,
+          boardSensorEverySetting: {...?(old is Map ? old : null), type: every},
+        },
+      );
+    });
+    var sent = true;
+    try {
+      await _devices.sendCommand(id, {
+        'cmd': 'sensor.every',
+        'type': type,
+        's': every,
+      });
+    } on TransportTimeoutException {
+      sent = false; // it is sent when the board is next set up
+    }
+    return {'id': id, 'type': type, 'every': every, 'sent': sent};
+  }
+
+  /// The names a button on [device] may not take.
+  Set<String> _taken(Device device) {
+    final manifest = _core.registry[device.driverId]!;
+    return {
+      for (final c in manifest.capabilities) c.id,
+      for (final p in boardPinsOf(device, manifest)) p.name,
+      ...boardPartCapabilityIds,
+    };
+  }
+
+  Future<Map<String, Object?>> _saveButton(
+    String id,
+    String name,
+    Map<String, Object?>? code,
+  ) async {
+    final updated = await _devices.updateDevice(id, (d) {
+      final old = d.settings['buttons'];
+      final buttons = {...?(old is Map ? old : null)};
+      if (code == null) {
+        buttons.remove(name);
+      } else {
+        buttons[name] = code;
+      }
+      final settings = {...d.settings, 'buttons': buttons};
+      if (buttons.isEmpty) settings.remove('buttons');
+      return d.copyWith(settings: settings);
+    });
+    await _boards.refreshCapabilities();
+    final buttons = updated.settings['buttons'];
+    return buttons is Map ? Map<String, Object?>.from(buttons) : const {};
+  }
+
+  static final _buttonName = RegExp(r'^[a-z][a-z0-9_]*$');
+
+  Future<Device> _buttonBoard(String id, String name) async {
+    final device = await _board(id);
+    if (!_buttonName.hasMatch(name)) {
+      throw ApiError(
+        'invalid',
+        'a button name is lower snake case, like tv_power',
+      );
+    }
+    if (_taken(device).contains(name)) {
+      throw ApiError('invalid', '"$name" is already taken on this board');
+    }
+    return device;
+  }
+
+  /// `{id, kind, name, timeoutMs?}`: waits for the next code the board's IR
+  /// (`kind` ir) or 433 MHz (rf) receiver hears, and saves it as a button
+  /// called [name], which then sends that code. A button of that name is
+  /// replaced.
+  Future<Map<String, Object?>> learn(Map<String, Object?> args) async {
+    final id = stringArg(args, 'id');
+    final kind = stringArg(args, 'kind');
+    final name = stringArg(args, 'name');
+    if (kind != 'ir' && kind != 'rf') {
+      throw ApiError('invalid', 'kind is ir or rf');
+    }
+    final timeoutMs = optIntArg(args, 'timeoutMs') ?? 20000;
+    if (timeoutMs < 1000 || timeoutMs > 120000) {
+      throw ApiError('invalid', 'timeoutMs is 1000 to 120000');
+    }
+    final device = await _buttonBoard(id, name);
+    final receiver = kind == 'ir' ? 'ir_rx' : 'rf_rx';
+    final periph = device.settings['periph'];
+    if (periph is! List || !periph.contains(receiver)) {
+      throw ApiError(
+        'invalid',
+        'the board has no $receiver: set one up with omni board periph PORT '
+            '$receiver --pin rx=N',
+      );
+    }
+    final wakes = boardAsleepUntil(device);
+    if (wakes != null && DateTime.now().isBefore(wakes)) {
+      throw ApiError('asleep', '$id is asleep, so it cannot hear a remote now');
+    }
+    final code = await _boards.nextCode(
+      id,
+      kind,
+      Duration(milliseconds: timeoutMs),
+    );
+    await _saveButton(id, name, code);
+    return {
+      'id': id,
+      'name': name,
+      'code': code,
+      'command': BoardButton(name, code).command,
+    };
+  }
+
+  /// `{id, name?, code?, remove?}`: lists a board's saved buttons, saves
+  /// [code] (a code as learn returns it) as the button [name], or removes it.
+  Future<Map<String, Object?>> button(Map<String, Object?> args) async {
+    final id = stringArg(args, 'id');
+    final name = optStringArg(args, 'name');
+    final remove = args['remove'] == true;
+    final code = args['code'];
+    if (name == null) {
+      final device = await _board(id);
+      return {'id': id, 'buttons': device.settings['buttons'] ?? const {}};
+    }
+    if (remove && code != null) {
+      throw ApiError('invalid', 'remove takes no code');
+    }
+    if (remove) {
+      await _board(id);
+      return {
+        'id': id,
+        'removed': name,
+        'buttons': await _saveButton(id, name, null),
+      };
+    }
+    if (code is! Map) throw ApiError('invalid', 'needs code, or remove');
+    final parsed = boardCodeOf(Map<String, Object?>.from(code));
+    if (parsed == null) {
+      throw ApiError(
+        'invalid',
+        'code is {kind: ir, protocol: NEC|SONY|RC5|raw, ...} or '
+            '{kind: rf, code, bits, protocol}',
+      );
+    }
+    await _buttonBoard(id, name);
+    return {
+      'id': id,
+      'name': name,
+      'buttons': await _saveButton(id, name, parsed),
+    };
+  }
+
+  /// `{id | port, minutes, pin?, level?, awake?}`: deep sleep for a battery
+  /// board on Wi-Fi, kept in its flash and taken over USB only. It wakes
+  /// every [minutes] (or when [pin] reaches [level]), stays up [awake]
+  /// seconds once on Wi-Fi, reports its readings and sleeps again. 0
+  /// minutes turns it off.
+  Future<Map<String, Object?>> sleep(Map<String, Object?> args) async {
+    final minutes = optIntArg(args, 'minutes');
+    if (minutes == null || minutes < 0 || minutes > 1440) {
+      throw ApiError('invalid', 'minutes is 1 to 1440, or 0 to stop sleeping');
+    }
+    final command = {
+      'cmd': 'sleep.set',
+      'minutes': minutes,
+      'pin': ?optIntArg(args, 'pin'),
+      'level': ?optIntArg(args, 'level'),
+      'awake': ?optIntArg(args, 'awake'),
+    };
+    final (describe, devices) = await _overUsb(args, command, 'sleep settings');
+    return {
+      'node': describe['node'],
+      'sleep': describe['sleep'],
+      'devices': devices,
+    };
+  }
+
+  /// `{id, minutes?}`: keeps a sleeping board awake for [minutes] (1 to
+  /// 60, 10 by default), at once when it is awake, or when it next wakes.
+  Future<Map<String, Object?>> wake(Map<String, Object?> args) async {
+    final id = stringArg(args, 'id');
+    final minutes = optIntArg(args, 'minutes') ?? 10;
+    if (minutes < 1 || minutes > 60) {
+      throw ApiError('invalid', 'minutes is 1 to 60');
+    }
+    await _board(id);
+    final now = await _boards.keepAwake(id, minutes * 60);
+    return {
+      'id': id,
+      'minutes': minutes,
+      'told': now ? 'now' : 'when it wakes',
+    };
+  }
+
+  /// `{id, file, sha256?}`: a wireless firmware update ([BoardUpdate]).
+  Future<Map<String, Object?>> update(Map<String, Object?> args) =>
+      BoardUpdate(_core, _boards, _board).run(args);
 
   Future<List<String>> _boardsNamed(Object? node) async => [
     if (node is String)

@@ -28,5 +28,7 @@
 	<string>MainMenu</string>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>OmniFlow uses Bluetooth to list nearby Bluetooth devices and beacons, and to talk to your boards over Bluetooth.</string>
 </dict>
 </plist>

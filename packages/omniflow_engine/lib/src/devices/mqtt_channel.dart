@@ -6,6 +6,7 @@ import 'dart:typed_data';
 import 'package:mqtt_client/mqtt_client.dart';
 import 'package:mqtt_client/mqtt_server_client.dart';
 
+import '../dag/message_parts.dart' show mqttTopicMatches;
 import '../manifest/driver_manifest.dart';
 import '../storage/secret_store.dart';
 import '../template/template_renderer.dart';
@@ -13,6 +14,8 @@ import '../transports/packet_tap.dart';
 import '../transports/udp_transport.dart';
 import 'channels.dart';
 import 'device.dart';
+
+export '../dag/message_parts.dart' show mqttTopicMatches;
 
 /// State a device published on a topic it is watched on.
 class MqttStateMessage {
@@ -349,16 +352,4 @@ class _Watch {
 
   final String topic;
   final String? key;
-}
-
-/// MQTT topic filter matching: `+` is one level, `#` the rest.
-bool mqttTopicMatches(String filter, String topic) {
-  final f = filter.split('/');
-  final t = topic.split('/');
-  for (var i = 0; i < f.length; i++) {
-    if (f[i] == '#') return true;
-    if (i >= t.length) return false;
-    if (f[i] != '+' && f[i] != t[i]) return false;
-  }
-  return f.length == t.length;
 }

@@ -34,10 +34,12 @@ const _phoneDenied = {
   'tv.files.upload': 'it reads files on the Mac',
   'tv.app.backup': 'it writes files on the Mac',
   'board.flash': 'writing firmware runs a program on the Mac',
+  'board.update': 'it reads a firmware file on the Mac',
   'hub.start': 'starting and stopping the hub is for the Mac',
   'hub.stop': 'starting and stopping the hub is for the Mac',
   'agent.access.set': 'what agents on the Mac may do is set on the Mac',
   'agent.call': 'agents use the Mac, not a phone key',
+  'webhook.listen.set': 'where the hub listens is set on the Mac',
 };
 
 /// Commands a phone needs beyond what agents get: its own readings, answers
@@ -50,6 +52,7 @@ const _phoneExtra = {
   'board.periph',
   'board.provision',
   'board.setup',
+  'board.sleep',
   'command.interpret',
   'device.add',
   'device.pair',
@@ -97,6 +100,16 @@ const _phoneExtra = {
   'backup.auto.set',
   // Removing a house, which the app offers in its house list.
   'house.remove',
+  // A broker's password, clearing a kept message from the topic browser,
+  // and the hub's webhooks, whose token the app shows once.
+  'mqtt.broker.password',
+  'mqtt.retained.clear',
+  'webhook.create',
+  'webhook.rotate',
+  'webhook.remove',
+  // The security page: disarming and its settings.
+  'security.disarm',
+  'security.set',
 };
 
 final _denied = withAndroidNames(_phoneDenied);
@@ -182,6 +195,17 @@ String? phoneChangeRefusal(String? transport) => transport == 'exec'
           'Mac with omni.'
     : null;
 
+/// Why a phone may not point the hub's backups at [target]: a folder on
+/// the Mac is a path there, and a phone folder or the share sheet is for
+/// the phone's own engine, which copies the file. Null for none or the
+/// hub's own folder.
+String? phoneBackupTargetRefusal(Object? target) {
+  if (target == null) return null;
+  if (target is Map && target['kind'] == 'engine') return null;
+  return 'The hub keeps its backups in its own folder. Choose another '
+      'folder for them on the Mac with omni config schedule.';
+}
+
 /// A command a phone session sent, as the hub runs it, or why it does not.
 typedef PhoneAdmission = ({String? refusal, Map<String, Object?> args});
 
@@ -252,6 +276,10 @@ class PhoneGate {
         final driver = (got['device'] as Map?)?['driver'];
         if (driver is! String) break;
         if (phoneChangeRefusal(await _transportOf(driver)) case final why?) {
+          return no(why);
+        }
+      case 'backup.auto.set':
+        if (phoneBackupTargetRefusal(args['target']) case final why?) {
           return no(why);
         }
     }

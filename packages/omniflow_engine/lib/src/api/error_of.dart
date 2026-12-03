@@ -3,6 +3,7 @@ import 'host_key_commands.dart';
 import '../dag/error_text.dart';
 import '../dag/expression.dart';
 import '../devices/adb/adb_channel.dart';
+import '../devices/board.dart' show BoardAsleepException;
 import '../devices/channels.dart';
 import '../devices/device_service.dart';
 import '../devices/http_channel.dart';
@@ -21,6 +22,7 @@ ApiError apiErrorOf(Object e) => switch (e) {
   ApiError() => e,
   ValidationException() => ApiError('invalid', e.subject, issues: e.issues),
   DeviceNotFoundException() => ApiError('not_found', e.message),
+  BoardAsleepException() => ApiError('asleep', e.message),
   TransportTimeoutException() => ApiError('timeout', e.message),
   PairingRequiredException() => ApiError('needs_user', e.message),
   SecretNeededException() => ApiError('needs_user', e.message),

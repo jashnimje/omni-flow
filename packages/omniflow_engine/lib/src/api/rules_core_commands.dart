@@ -11,6 +11,7 @@ import 'houses.dart' show HouseKind;
 import 'link_commands.dart';
 import 'versions.dart';
 import '../dag/people_triggers.dart' show personDriver;
+import '../dag/rules.dart' show sunConditionWords;
 import '../dag/skips.dart';
 import '../storage/database.dart';
 
@@ -399,6 +400,14 @@ class RulesCoreCommands {
         return 'it was not ${(r['days'] as List).join(', ')}';
       case 'people':
         return r['is'] == 'all_away' ? 'someone was home' : 'nobody was home';
+      case 'sun_window':
+        final sun = {
+          'after': r['after'],
+          'before': r['before'],
+          'afterOffset': r['afterOffsetMinutes'],
+          'beforeOffset': r['beforeOffsetMinutes'],
+        };
+        return 'it was not ${sunConditionWords(sun)}';
       case 'compare':
         return _compareWords(r, stop!['actual'], w);
     }

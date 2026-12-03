@@ -80,6 +80,50 @@ class StateCommands {
     return {'zones': _things.zoneStates};
   }
 
+  /// `{zone, event: entered | exited, phone?, at?}`: the phone's own
+  /// geofence for a place's area on the map.
+  Future<Map<String, Object?>> phoneGeofence(Map<String, Object?> args) async {
+    final event = args['event'];
+    if (event != 'entered' && event != 'exited') {
+      throw ApiError('invalid', 'event must be entered or exited');
+    }
+    await _things.geofence(
+      stringArg(args, 'zone'),
+      event == 'entered',
+      optDateArg(args, 'at') ?? DateTime.now(),
+      phoneId: optStringArg(args, 'phone'),
+    );
+    return {'zones': _things.zoneStates};
+  }
+
+  /// `{latitude, longitude, accuracyM?, phone?, at?}`: a location fix. The
+  /// places it is inside follow, and the fix itself is not kept.
+  Future<Map<String, Object?>> phoneLocation(Map<String, Object?> args) async {
+    double coordinate(String key, double limit) {
+      final v = args[key];
+      if (v is! num || !v.isFinite || v.abs() > limit) {
+        throw ApiError(
+          'invalid',
+          '$key must be a number from -$limit to $limit',
+        );
+      }
+      return v.toDouble();
+    }
+
+    final accuracy = args['accuracyM'];
+    if (accuracy != null && (accuracy is! num || accuracy < 0)) {
+      throw ApiError('invalid', 'accuracyM must be metres, 0 or more');
+    }
+    await _things.location(
+      coordinate('latitude', 90),
+      coordinate('longitude', 180),
+      optDateArg(args, 'at') ?? DateTime.now(),
+      accuracyM: (accuracy as num?)?.toDouble(),
+      phoneId: optStringArg(args, 'phone'),
+    );
+    return {'zones': _things.zoneStates};
+  }
+
   /// `{home, person?}`: the user says whether they are home. The person
   /// reports `homeSource: manual` until a reading decides again.
   Future<Map<String, Object?>> presenceSet(Map<String, Object?> args) async {

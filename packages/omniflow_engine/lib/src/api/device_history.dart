@@ -1,6 +1,9 @@
 import 'api_error.dart';
 import 'command_args.dart';
 import 'engine_core.dart';
+import 'house_things.dart' show houseModeThing, securityThing;
+import 'history_words.dart';
+import 'houses.dart' show houseThingId;
 import '../dag/canonical.dart';
 import '../devices/device_service.dart';
 import '../storage/database.dart';
@@ -13,6 +16,13 @@ const historyOnlineKey = 'online';
 /// The state key a TV or phone read sets false when the device did not
 /// answer, and true when it did.
 const reachableKey = 'reachable';
+
+/// The bucket sizes `device.history.series` takes. `week` and `month` are
+/// made of the daily buckets, `raw` is the changes themselves.
+const seriesBuckets = ['auto', 'raw', 'hour', 'day', 'week', 'month'];
+
+/// The longest range a series read covers.
+const seriesLongest = Duration(days: 1830);
 
 /// Writes every device state change to the capped history, and answers
 /// `device.history`. A device that stops answering and comes back is
@@ -56,6 +66,39 @@ class DeviceHistoryLog {
   /// (`device.pollFailed`).
   void observe(Map<String, Object?> event) {
     final kind = event['event'];
+    // The house mode and the security mode are no device row, so their
+    // changes are written here for the logbook.
+    if (kind == 'home.modeChanged') {
+      final house = event['house'] is String
+          ? event['house'] as String
+          : _core.houses.defaultId;
+      _write(houseThingId(houseModeThing, house), [
+        HistoryEntry(
+          DateTime.now().toUtc(),
+          'mode',
+          event['name'] ?? event['mode'],
+          by: event['by'] is String ? event['by'] as String : null,
+        ),
+      ]);
+      return;
+    }
+    if (kind == 'security.changed' && event['state'] is String) {
+      final house = event['house'] is String
+          ? event['house'] as String
+          : _core.houses.defaultId;
+      final thing = event['thing'] is String
+          ? event['thing'] as String
+          : houseThingId(securityThing, house);
+      _write(thing, [
+        HistoryEntry(
+          DateTime.now().toUtc(),
+          'state',
+          event['state'],
+          by: event['by'] is String ? event['by'] as String : null,
+        ),
+      ]);
+      return;
+    }
     if (kind != 'device.offline' && kind != 'device.pollFailed') return;
     final id = event['device'];
     if (id is String) _stopped(id, DateTime.now().toUtc());
@@ -108,13 +151,27 @@ class DeviceHistoryLog {
 
   void _write(String id, List<HistoryEntry> entries) {
     if (entries.isEmpty) return;
+    final now = DateTime.now().toUtc();
+    final prune = _prunedAt == null || now.difference(_prunedAt!) > _pruneEvery;
+    if (prune) _prunedAt = now;
     // Written one after another, so a read waits only for these writes.
-    final write = _writes.then((_) => _store.add(id, entries));
+    final write = _writes.then((_) async {
+      await _store.add(id, entries);
+      if (prune) await DriftRollupStore(_core.db).prune(now);
+    });
     _writes = write.catchError((Object _) {});
     _core.track(write);
   }
 
   Future<void> _writes = Future.value();
+
+  /// When old buckets were last dropped. Once an hour is enough, as the
+  /// retention is counted in days.
+  DateTime? _prunedAt;
+  static const _pruneEvery = Duration(hours: 1);
+
+  /// Waits for the writes queued so far.
+  Future<void> settle() => _writes;
 
   /// `{id, key?, limit?, since?, before?}`: the newest changes first, only
   /// those after `since` and before `before`. Times are whole seconds, so
@@ -141,6 +198,133 @@ class DeviceHistoryLog {
       ],
     };
   }
+}
+
+/// The bucket an `auto` series read takes for a range of [span]: by the
+/// hour up to a week and a day, by the day up to three months, by the week
+/// up to a year and a month, else by the month.
+String autoSeriesBucket(Duration span) => span <= const Duration(days: 8)
+    ? 'hour'
+    : span <= const Duration(days: 92)
+    ? 'day'
+    : span <= const Duration(days: 400)
+    ? 'week'
+    : 'month';
+
+/// The local Monday that starts [day]'s week.
+DateTime weekStart(DateTime day) {
+  final d = day.toLocal();
+  return DateTime(d.year, d.month, d.day - (d.weekday - 1));
+}
+
+/// The first of [day]'s local month.
+DateTime monthStart(DateTime day) {
+  final d = day.toLocal();
+  return DateTime(d.year, d.month);
+}
+
+/// `device.history.series {id, key, from?, to?, bucket?}`: one key's
+/// history from `from` to `to` (a day to now by default), oldest first, as
+/// buckets of `hour`, `day`, `week` or `month` (`auto` picks by the range)
+/// or the `raw` changes. Each bucket has its `start`, how many changes it
+/// holds (`samples`), and for numbers (true and false read as 1 and 0) its
+/// `min`, `max` and `mean`, with the newest value `last`. `latest` is the
+/// newest value of the key, and `label` and `unit` come from the
+/// capability that reports it.
+Future<Map<String, Object?>> historySeries(
+  EngineCore core,
+  Map<String, Object?> args,
+) async {
+  final id = stringArg(args, 'id');
+  final device = await core.device(id);
+  final key = stringArg(args, 'key');
+  final to = (optDateArg(args, 'to') ?? DateTime.now()).toUtc();
+  final from =
+      (optDateArg(args, 'from') ?? to.subtract(const Duration(days: 1)))
+          .toUtc();
+  if (!from.isBefore(to)) throw ApiError('invalid', 'from must be before to');
+  if (to.difference(from) > seriesLongest) {
+    throw ApiError('invalid', 'a series covers at most five years');
+  }
+  final asked = optStringArg(args, 'bucket') ?? 'auto';
+  if (!seriesBuckets.contains(asked)) {
+    throw ApiError(
+      'invalid',
+      'bucket must be one of ${seriesBuckets.join(', ')}',
+    );
+  }
+  final bucket = asked == 'auto'
+      ? autoSeriesBucket(to.difference(from))
+      : asked;
+  await core.history.settle();
+  final raw = DriftHistoryStore(core.db);
+  final rollups = DriftRollupStore(core.db);
+  final List<Map<String, Object?>> points;
+  if (bucket == 'raw') {
+    points = [
+      for (final e in (await raw.recent(
+        id,
+        key: key,
+        limit: raw.cap,
+        since: from.subtract(const Duration(seconds: 1)),
+        before: to,
+      )).reversed)
+        {'at': e.at.toUtc().toIso8601String(), 'value': e.value, 'by': ?e.by},
+    ];
+  } else if (bucket == 'hour' || bucket == 'day') {
+    points = [
+      for (final r in await rollups.read(
+        id,
+        key,
+        RollupSpan.parse(bucket)!,
+        from: from,
+        to: to,
+      ))
+        r.toJson(),
+    ];
+  } else {
+    final group = bucket == 'week' ? weekStart : monthStart;
+    final days = await rollups.read(
+      id,
+      key,
+      RollupSpan.day,
+      from: group(from),
+      to: to,
+    );
+    final merged = <DateTime, Rollup>{};
+    for (final d in days) {
+      final start = group(d.start);
+      final had = merged[start];
+      merged[start] = had == null
+          ? d.startingAt(start)
+          : Rollup.merge(had, d, start);
+    }
+    points = [for (final r in merged.values) r.toJson()];
+  }
+  final newest = (await raw.recent(id, key: key, limit: 1)).firstOrNull;
+  final kept = newest == null ? await rollups.newest(id, key) : null;
+  final cap = capabilityForKey(core.registry[device.driverId], key);
+  return {
+    'id': id,
+    'key': key,
+    'bucket': bucket,
+    'from': from.toIso8601String(),
+    'to': to.toIso8601String(),
+    'label': ?cap?.label,
+    'unit': ?unitOf(cap),
+    'numeric': points.any((p) => p['min'] != null || p['value'] is num),
+    'points': points,
+    if (newest != null)
+      'latest': {
+        'at': newest.at.toUtc().toIso8601String(),
+        'value': newest.value,
+      }
+    else if (kept != null)
+      'latest': {
+        'at': kept.lastAt.toUtc().toIso8601String(),
+        'value': kept.last,
+      },
+  };
 }
 
 /// Who changed a device through the core API rather than an automation.

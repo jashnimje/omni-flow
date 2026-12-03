@@ -22,6 +22,7 @@ import '../shell/shell.dart';
 import '../../api/smart_home_calls.dart' show isSmartLight;
 import '../tags/write_tag_sheet.dart';
 import 'device_text.dart';
+import 'history_chart_page.dart' show HistoryChartRows;
 import '../../api/screen_calls.dart';
 
 /// The parts the device and sensor pages share: the favourite star and the
@@ -360,6 +361,7 @@ List<OmniDisclosure> deviceSections(
       children: [
         ?activityTop,
         DeviceActivitySection(device: d),
+        HistoryChartRows(device: d),
       ],
     ),
     OmniDisclosure(

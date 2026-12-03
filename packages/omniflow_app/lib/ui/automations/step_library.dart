@@ -183,6 +183,15 @@ Future<RuleStep?> pickStep(
       subtitle: 'to a Mac, Home Assistant or any web address',
       warning: true,
     ),
+    'publish': form(
+      d,
+      'pick-publish',
+      'Send a message',
+      AutomationIcons.send,
+      (c) => publishForm(c, null, tokens),
+      subtitle: 'on a topic of your message broker',
+      keywords: 'mqtt topic broker publish',
+    ),
     'get': form(
       d,
       'pick-get',

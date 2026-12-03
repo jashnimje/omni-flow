@@ -3,8 +3,8 @@ import 'houses.dart';
 import 'things_runtime.dart' show personDriverId, placeDriverId;
 
 /// What a person's `presence` reads when nothing can tell whether they are
-/// home: no place has a Wi-Fi network or a beacon, and nothing has said
-/// so by hand.
+/// home: no place has a Wi-Fi network, a beacon or an area on the map, and
+/// nothing has said so by hand.
 const presenceNotSetUp = 'not_set_up';
 
 /// Whether anything can tell if [person] is home: a place with a Wi-Fi
@@ -14,8 +14,8 @@ bool presenceDetectable(Device person, Iterable<Device> devices) {
   return devices.any(placeDetects);
 }
 
-/// Whether the place [d] can see someone arrive: a Wi-Fi network or a
-/// beacon. False for anything that is not a place.
+/// Whether the place [d] can see someone arrive: a Wi-Fi network, a
+/// beacon or an area on the map. False for anything that is not a place.
 bool placeDetects(Device d) {
   if (d.driverId != placeDriverId) return false;
   final wifi = d.settings['wifi'];
@@ -24,6 +24,7 @@ bool placeDetects(Device d) {
   }
   final ble = d.settings['ble'];
   if (ble is Map && ble.isNotEmpty) return true;
+  if (d.settings['geo'] is Map) return true;
   return ble is String && ble.isNotEmpty;
 }
 

@@ -3,12 +3,21 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../add/add_page.dart';
 import '../automations/automations.dart';
+import '../automations/share_automation.dart' show ImportPage;
 import '../design/design.dart';
 import '../devices/devices_screen.dart';
+import '../devices/history_chart_page.dart' show HistoryChartPage;
 import '../devices/open_device.dart';
 import '../home/home_screen.dart';
+import '../home/energy_card.dart' show EnergyPage;
+import '../home/logbook_page.dart' show LogbookPage;
 import '../home/search_page.dart';
+import '../settings/backup_page.dart' show BackupPage;
 import '../settings/developer_page.dart';
+import '../settings/security_page.dart' show SecurityPage;
+import '../settings/mqtt_page.dart' show MqttBrokersPage;
+import '../settings/webhooks_page.dart' show WebhooksPage;
+import '../settings/places_page.dart' show PlacesPage;
 import '../settings/settings_screen.dart';
 import 'links.dart';
 
@@ -97,6 +106,12 @@ Widget? shellPageFor(ShellLink link) => switch (link) {
   TabLink() || AddLink() || WizImportLink() => null,
   SearchLink() => const SearchScreen(),
   DeveloperLink() => const DeveloperScreen(),
+  ImportLink() => const ImportPage(),
+  SecurityLink() => const SecurityPage(),
+  MqttLink() => const MqttBrokersPage(),
+  WebhooksLink() => const WebhooksPage(),
+  BackupLink(:final share) => BackupPage(shareNewest: share),
+  PlacesLink() => const PlacesPage(),
   AutomationLink(:final id) => AutomationPage(id: id),
   RunLink(:final automationId, :final runId) => RunPage(
     automationId: automationId,
@@ -104,4 +119,10 @@ Widget? shellPageFor(ShellLink link) => switch (link) {
   ),
   ReviewLink(:final id) => ReviewPage(id: id),
   DeviceLink(:final id) => DeviceRoute(id: id),
+  LogbookLink() => const LogbookPage(),
+  EnergyLink() => const EnergyPage(),
+  HistoryLink(:final id, :final key) => HistoryChartPage(
+    deviceId: id,
+    stateKey: key,
+  ),
 };

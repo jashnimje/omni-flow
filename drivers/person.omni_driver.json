@@ -9,7 +9,7 @@
   "capabilities": [
     { "id": "home", "type": "sensor", "label": "At home", "stateJsonPath": "$.home" },
     { "id": "place", "type": "sensor", "label": "Place", "stateJsonPath": "$.place" },
-    { "id": "home_source", "type": "sensor", "label": "What decided home or away (wifi, ble, hub or manual)", "stateJsonPath": "$.homeSource" },
+    { "id": "home_source", "type": "sensor", "label": "What decided home or away (wifi, ble, gps, hub or manual)", "stateJsonPath": "$.homeSource" },
     { "id": "home_since", "type": "sensor", "label": "Home or away since", "stateJsonPath": "$.homeSince" }
   ]
 }

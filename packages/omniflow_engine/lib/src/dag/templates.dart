@@ -10,8 +10,8 @@ import '../manifest/driver_manifest.dart';
 ///
 /// Placeholder kinds: `person` (a person id), `tag` (a tag id), `sensor`
 /// (`thing.key` of a reading), `toggle` (`thing.action` of an on/off
-/// capability), `toggles` (a list of those), `time` (`HH:MM`) and
-/// `duration` (milliseconds). The board part templates also take `event`
+/// capability), `toggles` (a list of those), `time` (`HH:MM`),
+/// `duration` (milliseconds) and `sun` (a sun window, `{after, before}`). The board part templates also take `event`
 /// (`thing.key` of an event), `level` and `color_temp` (`thing.action` of a
 /// brightness or white warmth capability), `number`, `text`, and `flag`, a
 /// global variable the rule keeps for itself, which [fillTemplate] names
@@ -322,6 +322,33 @@ const ruleTemplates = <RuleTemplate>[
       ],
     },
   ),
+  // The security mode arms itself once the house is empty. Offered on the
+  // security page, so it is added only when the user picks it.
+  RuleTemplate(
+    id: 'security_arm_when_away',
+    name: 'Arm security when everyone leaves',
+    category: 'Away and safety',
+    icon: 'lock',
+    color: '#94A3B8',
+    description:
+        'When the last person leaves, arm security, away. It waits the exit '
+        'delay first.',
+    placeholders: [],
+    spec: {
+      'name': 'Arm security when everyone leaves',
+      'icon': 'lock',
+      'color': '#94A3B8',
+      'when': [
+        {'people': 'last_leaves'},
+      ],
+      'onlyIf': [
+        {'state': 'security.state', 'op': '==', 'value': 'disarmed'},
+      ],
+      'then': [
+        {'do': 'security.arm_away'},
+      ],
+    },
+  ),
 ];
 
 /// What a light turned on by a part sets as well, when its placeholders are
@@ -341,6 +368,9 @@ const _lightPlaceholders = [
   TemplatePlaceholder('light', 'Light', 'toggle'),
   TemplatePlaceholder('from', 'From', 'time', optional: true),
   TemplatePlaceholder('to', 'Until', 'time', optional: true),
+  // The dark hours by the sun, which move with the seasons, instead of
+  // fixed times: {after: sunset, before: sunrise}.
+  TemplatePlaceholder('sun', 'While', 'sun', optional: true),
   TemplatePlaceholder('level', 'Brightness of', 'level', optional: true),
   TemplatePlaceholder('brightness', 'Brightness', 'number', optional: true),
   TemplatePlaceholder(
@@ -398,6 +428,7 @@ const partTemplates = <RuleTemplate>[
             {
               'between': ['<from>', '<to>'],
             },
+            {'sun': '<sun>'},
           ],
           'then': [
             {
@@ -459,6 +490,7 @@ const partTemplates = <RuleTemplate>[
         {
           'between': ['<from>', '<to>'],
         },
+        {'sun': '<sun>'},
       ],
       'then': [
         {

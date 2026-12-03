@@ -25,7 +25,16 @@ name: Release
 #                                     cannot find its own snapshot.
 #   omniflow-<v>-android-extras.zip   apk/ (arm32, x86_64), play/ (the AAB)
 #                                     and tv-helper/.
-#   omniflow-<v>-firmware.zip         one folder per board.
+#   omniflow-<v>-firmware.zip         one folder per board, each with the
+#                                     image to flash over USB and, for the
+#                                     Wi-Fi boards, the one omni board update
+#                                     sends (esp8266.bin is both), plus
+#                                     firmware.json with every SHA-256.
+#   omniflow-<v>-samples.tar.gz       the 30 sample programs built for each
+#                                     board they list, <id>/<board>.<ext>,
+#                                     with samples.json holding every
+#                                     SHA-256. The app downloads it when a
+#                                     sample is first flashed.
 #
 # Signing:
 # - Android: the release key comes from three secrets,
@@ -118,7 +127,8 @@ jobs:
             https://github.com/earlephilhower/arduino-pico/releases/download/global/package_rp2040_index.json
           arduino-cli core update-index
           arduino-cli core install arduino:avr esp32:esp32 esp8266:esp8266 rp2040:rp2040
-          arduino-cli lib install Servo
+          # Pinned, so a release builds the same firmware every time.
+          arduino-cli lib install Servo@1.3.0 "Adafruit NeoPixel@1.15.6"
       - name: Build
         working-directory: packages/omniflow_app
         run: dart run tool/firmware_assets.dart
@@ -133,13 +143,59 @@ jobs:
         run: |
           fw=packages/omniflow_app/assets/firmware
           mkdir -p pkg/esp32 pkg/esp8266 pkg/uno pkg/pico_w dist
-          cp "$fw/esp32.bin"   pkg/esp32/
-          cp "$fw/esp8266.bin" pkg/esp8266/
-          cp "$fw/uno.hex"     pkg/uno/
-          cp "$fw/pico_w.uf2"  pkg/pico_w/
+          cp "$fw/esp32.bin"      pkg/esp32/
+          cp "$fw/esp32-ota.bin"  pkg/esp32/
+          cp "$fw/esp8266.bin"    pkg/esp8266/
+          cp "$fw/uno.hex"        pkg/uno/
+          cp "$fw/pico_w.uf2"     pkg/pico_w/
+          cp "$fw/pico_w-ota.bin" pkg/pico_w/
+          cp "$fw/firmware.json"  pkg/
           (cd pkg && zip -qr "$GITHUB_WORKSPACE/dist/omniflow-$V-firmware.zip" .)
       - uses: actions/upload-artifact@v7
         with: { name: firmware, path: dist }
+
+  # The sample programs in packages/omniflow_app/assets/samples, built from
+  # the same sources the app shows, for the boards each one lists. The app
+  # checks the download against SHA256SUMS and each image against
+  # samples.json before it writes one to a board.
+  samples:
+    needs: meta
+    runs-on: ubuntu-latest
+    env:
+      V: ${{ needs.meta.outputs.version }}
+    steps:
+      - name: Free disk space
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+      - uses: actions/checkout@v7
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - name: Board cores
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/arduino/arduino-cli/master/install.sh | BINDIR=/usr/local/bin sh
+          arduino-cli config init
+          arduino-cli config add board_manager.additional_urls \
+            https://espressif.github.io/arduino-esp32/package_esp32_index.json \
+            https://arduino.esp8266.com/stable/package_esp8266com_index.json \
+            https://github.com/earlephilhower/arduino-pico/releases/download/global/package_rp2040_index.json
+          arduino-cli core update-index
+          arduino-cli core install arduino:avr esp32:esp32 esp8266:esp8266 rp2040:rp2040
+      - name: Check the index
+        working-directory: packages/omniflow_app
+        run: dart run tool/samples.dart check
+      # The libraries are the exact versions the index pins.
+      - name: Build every sample
+        working-directory: packages/omniflow_app
+        run: dart run tool/samples.dart compile --install-libs --out "$GITHUB_WORKSPACE/samples-out"
+      - name: Package
+        run: |
+          mkdir -p dist
+          tar --format=ustar -C samples-out -czf "dist/omniflow-$V-samples.tar.gz" .
+      - uses: actions/upload-artifact@v7
+        with: { name: samples, path: dist }
 
   # Released only inside android-extras.zip, and bundled into the app.
   tv-helper:
@@ -414,7 +470,7 @@ jobs:
   release:
     # Only for a tag. A manual run stops at the artifacts.
     if: github.ref_type == 'tag'
-    needs: [meta, test, firmware, tv-helper, android, ios, macos, windows, linux, cli]
+    needs: [meta, test, firmware, samples, tv-helper, android, ios, macos, windows, linux, cli]
     runs-on: ubuntu-latest
     env:
       V: ${{ needs.meta.outputs.version }}
@@ -456,6 +512,7 @@ jobs:
           | Mac as the hub, or the `omni` CLI | `omniflow-@V@-hub-macos.tar.gz` | Extract it and run `arm64/bin/omni` on Apple silicon or `x64/bin/omni` on Intel. |
           | Older or x86 Android, Google Play, Android TV | `omniflow-@V@-android-extras.zip` | `apk/` has the arm32 and x86_64 apps, `play/` the app bundle and `tv-helper/` the TV pointer helper. |
           | A board to flash by hand | `omniflow-@V@-firmware.zip` | One folder per board. The Android app flashes boards itself. |
+          | Sample programs, built | `omniflow-@V@-samples.tar.gz` | One folder per sample, one file per board. The app downloads this itself when you flash a sample. |
 
           `SHA256SUMS` has the checksum of every file.
 

@@ -9,6 +9,8 @@ import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 
+// The Pico W build keeps 1 MB of flash for LittleFS, where a wireless
+// update is staged.
 const _boards = {
   'esp32': ('esp32:esp32:esp32', 'omniflow_node.ino.merged.bin', 'esp32.bin'),
   'esp8266': (
@@ -17,7 +19,20 @@ const _boards = {
     'esp8266.bin',
   ),
   'uno': ('arduino:avr:uno', 'omniflow_node.ino.hex', 'uno.hex'),
-  'pico_w': ('rp2040:rp2040:rpipicow', 'omniflow_node.ino.uf2', 'pico_w.uf2'),
+  'pico_w': (
+    'rp2040:rp2040:rpipicow:flash=2097152_1048576',
+    'omniflow_node.ino.uf2',
+    'pico_w.uf2',
+  ),
+};
+
+/// The image `omni board update` sends to a board on Wi-Fi: the app alone,
+/// without the ESP32's bootloader and partition table. The ESP8266's flash
+/// image is already that.
+const _updates = {
+  'esp32': ('omniflow_node.ino.bin', 'esp32-ota.bin'),
+  'esp8266': ('omniflow_node.ino.bin', 'esp8266.bin'),
+  'pico_w': ('omniflow_node.ino.bin', 'pico_w-ota.bin'),
 };
 
 /// The merged ESP32 image is padded with 0xFF to the whole 4 MiB flash.
@@ -30,6 +45,18 @@ Uint8List _trimmed(Uint8List image) {
   }
   final sectors = (end + 0xFFF) & ~0xFFF;
   return Uint8List.sublistView(image, 0, sectors.clamp(0, image.length));
+}
+
+/// Copies an update image and describes it for firmware.json.
+Map<String, Object?> _copy(String from, String to, String asset) {
+  final bytes = File(from).readAsBytesSync();
+  File(to).writeAsBytesSync(bytes);
+  stdout.writeln('   ${bytes.length} bytes -> assets/firmware/$asset (update)');
+  return {
+    'file': asset,
+    'bytes': bytes.length,
+    'sha256': sha256.convert(bytes).toString(),
+  };
 }
 
 Future<void> main() async {
@@ -64,6 +91,9 @@ Future<void> main() async {
       'file': asset,
       'bytes': bytes.length,
       'sha256': sha256.convert(bytes).toString(),
+      if (_updates[chip] case (final built, final asset)) ...{
+        'update': _copy('$dir/$built', '${out.path}/$asset', asset),
+      },
     };
     stdout.writeln('   ${bytes.length} bytes -> assets/firmware/$asset');
   }

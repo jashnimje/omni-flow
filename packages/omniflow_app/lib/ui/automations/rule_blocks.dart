@@ -209,16 +209,96 @@ Future<void> addTrigger(BuildContext context, RuleDraft draft) async {
   draft.changed();
 }
 
-/// Adds a condition the person picks to [conditions].
+/// Adds a condition the person picks to [conditions], the list at rule
+/// [path]. A group opens its own page to fill.
 Future<void> addCondition(
   BuildContext context,
   RuleDraft draft,
-  List<RuleCondition> conditions,
-) async {
+  List<RuleCondition> conditions, {
+  String? path,
+}) async {
   final c = await pickCondition(context, draft.words);
   if (c == null) return;
   conditions.add(c);
   draft.changed();
+  if (c is GroupCondition && path != null && context.mounted) {
+    await openConditionGroupPage(
+      context,
+      draft,
+      c,
+      '$path[${conditions.length - 1}]',
+    );
+  }
+}
+
+/// The checks inside an Any of these or All of these, on their own page.
+Future<void> openConditionGroupPage(
+  BuildContext context,
+  RuleDraft draft,
+  GroupCondition group,
+  String path,
+) => Navigator.of(context).push<void>(
+  MaterialPageRoute(
+    builder: (_) => ConditionGroupPage(draft: draft, group: group, path: path),
+  ),
+);
+
+/// A group of checks: one of them is enough (any), or all must hold.
+class ConditionGroupPage extends StatelessWidget {
+  const ConditionGroupPage({
+    super.key,
+    required this.draft,
+    required this.group,
+    required this.path,
+  });
+
+  final RuleDraft draft;
+  final GroupCondition group;
+
+  /// The rule path of the group: `onlyIf[1]`.
+  final String path;
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: draft,
+    // Edits apply in place, so Done only closes the page.
+    builder: (context, _) => FormPage(
+      title: group.isAny ? 'Any of these' : 'All of these',
+      commitLabel: 'Done',
+      commitKey: const ValueKey('condition-group-done'),
+      onCommit: () => Navigator.of(context).maybePop(),
+      children: (context) => [
+        OmniSegmented<String>(
+          key: const ValueKey('condition-group-kind'),
+          segments: const [
+            OmniSegment(
+              GroupCondition.anyOf,
+              'One is enough',
+              key: ValueKey('condition-group-any'),
+            ),
+            OmniSegment(
+              GroupCondition.allOf,
+              'All must hold',
+              key: ValueKey('condition-group-all'),
+            ),
+          ],
+          selected: group.kind,
+          onChanged: (kind) {
+            group.kind = kind;
+            draft.changed();
+          },
+        ),
+        const SizedBox(height: OmniSpace.md),
+        ConditionBlock(
+          draft: draft,
+          conditions: group.conditions,
+          path: '$path.${group.kind}',
+          heading: group.isAny ? 'Any of these' : 'All of these',
+          caption: group.isAny ? 'one is enough' : 'all must hold',
+        ),
+      ],
+    ),
+  );
 }
 
 /// WHEN: any of these.
@@ -336,7 +416,7 @@ class ConditionBlock extends StatelessWidget {
     heading: heading,
     caption: addable || conditions.length > 1 ? caption : '',
     addLabel: addable ? 'Add condition' : null,
-    onAdd: () => addCondition(context, draft, conditions),
+    onAdd: () => addCondition(context, draft, conditions, path: path),
     children: [
       _reorderable(
         count: conditions.length,
@@ -362,6 +442,8 @@ class ConditionBlock extends StatelessWidget {
             },
             onTap: c is UnknownCondition
                 ? null
+                : c is GroupCondition
+                ? () => openConditionGroupPage(context, draft, c, '$path[$i]')
                 : () async {
                     final edited = await editCondition(context, draft.words, c);
                     if (edited == null) return;

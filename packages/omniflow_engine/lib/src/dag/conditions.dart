@@ -1,4 +1,5 @@
 import 'canonical.dart';
+import 'sun.dart';
 
 /// What a condition rule can look at while a run is in progress.
 class EvalContext {
@@ -9,7 +10,12 @@ class EvalContext {
     this.msg = const {},
     this.deviceStates = const {},
     this.people,
+    this.home,
   });
+
+  /// Where the run's home is, for a `sun_window` rule. Null when no
+  /// location is set, and then a sun window never holds.
+  final HomeLocation? home;
 
   /// The person things, for a `people` rule. Null reads every state that
   /// looks like a person's (`home` true or false, and a `place`).
@@ -91,6 +97,17 @@ bool evaluateRule(Map<String, Object?> rule, EvalContext ctx) {
         ctx.value(rule['left']),
         rule['op'] as String,
         ctx.value(rule['right']),
+      );
+    case 'sun_window':
+      final home = ctx.home;
+      if (home == null) return false;
+      return inSunWindow(
+        ctx.now,
+        home,
+        after: SunEvent.parse(rule['after']) ?? SunEvent.sunset,
+        before: SunEvent.parse(rule['before']) ?? SunEvent.sunrise,
+        afterOffset: rule['afterOffsetMinutes'] as int? ?? 0,
+        beforeOffset: rule['beforeOffsetMinutes'] as int? ?? 0,
       );
     case 'people':
       return switch (rule['is']) {

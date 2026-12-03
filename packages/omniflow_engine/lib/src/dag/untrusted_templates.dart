@@ -9,6 +9,7 @@ const _sinks = {
   'device_capability',
   'device_toggle',
   'http_request',
+  'mqtt_publish',
   'run_flow',
 };
 

@@ -12,6 +12,7 @@ import 'houses.dart';
 import 'mode_commands.dart';
 import 'room_control.dart';
 import 'scene_capture.dart';
+import 'security_mode.dart';
 import 'stored_flows.dart';
 import 'timer_commands.dart';
 
@@ -89,6 +90,9 @@ class HouseHelpers {
   /// Each house's alerts, by house id.
   final _alerts = <String, HouseAlerts>{};
 
+  /// Each house's security mode, by house id.
+  final _security = <String, HouseSecurity>{};
+
   /// The daily backup into the engine home's `backups/`.
   final AutoBackup backups;
 
@@ -109,6 +113,18 @@ class HouseHelpers {
 
   HouseAlerts get alerts => alertsOf();
 
+  /// The security mode of [house], or of the first house.
+  HouseSecurity securityOf([String? house]) {
+    final id = house ?? _core.houses.defaultId;
+    return _security[id] ??
+        (throw ApiError('not_found', 'There is no house $id'));
+  }
+
+  Future<HouseSecurity> _securityFor(Map<String, Object?> args) async {
+    await _opening;
+    return securityOf(_core.houses.resolve(args['house']));
+  }
+
   /// Opens the mode and the alerts of every house that has none yet, and
   /// closes those of a removed house.
   Future<void> _openHouses() async {
@@ -117,6 +133,9 @@ class HouseHelpers {
     for (final gone in _modes.keys.where((k) => !ids.contains(k)).toList()) {
       await _modes.remove(gone)!.close();
       await _alerts.remove(gone)?.close();
+      await _security.remove(gone)?.close();
+      _core.builtInThings.remove(houseThingId(securityThing, gone));
+      _core.flows.deviceStates.remove(houseThingId(securityThing, gone));
       _core.builtInThings.remove(houseThingId(houseModeThing, gone));
       _core.builtInThings.remove(houseThingId(timersThing, gone));
       _core.flows.deviceStates.remove(houseThingId(houseModeThing, gone));
@@ -133,6 +152,9 @@ class HouseHelpers {
         house: id,
       );
       await alerts.open();
+      final security = _security[id] = HouseSecurity(_core, file, house: id);
+      await security.open();
+      _core.builtInThings[houseThingId(securityThing, id)] = security.invoke;
       _core.builtInThings[houseThingId(houseModeThing, id)] = modes.invoke;
       _core.builtInThings[houseThingId(timersThing, id)] = (
         capability,
@@ -146,6 +168,8 @@ class HouseHelpers {
         modesOf(_houseOfFlow(by)).invoke(capability, params, by: by);
     _core.builtInThings[timersThing] = (capability, params, {by}) =>
         timers.invoke(capability, params, by: by, house: _houseOfFlow(by));
+    _core.builtInThings[securityThing] = (capability, params, {by}) =>
+        securityOf(_houseOfFlow(by)).invoke(capability, params, by: by);
   }
 
   String _houseOfFlow(String? flowId) =>
@@ -171,6 +195,13 @@ class HouseHelpers {
     ..._rooms.commands,
     ..._scenes.commands,
     ...backups.commands,
+    for (final name in const [
+      'security.get',
+      'security.set',
+      'security.arm',
+      'security.disarm',
+    ])
+      name: (args) async => (await _securityFor(args)).commands[name]!(args),
   };
 
   /// What a backup keeps of them under `home`: the first house's (or
@@ -180,6 +211,7 @@ class HouseHelpers {
     return {
       ...modesOf(house).backupJson(),
       'alerts': {'answering': alerts.offline, 'battery': alerts.battery},
+      'security': securityOf(house).backupJson(),
     };
   }
 
@@ -201,6 +233,7 @@ class HouseHelpers {
         if (saved['battery'] is bool) 'battery': saved['battery'],
       });
     }
+    await securityOf(house).restore(home['security']);
   }
 
   Future<void> close() async {
@@ -209,6 +242,9 @@ class HouseHelpers {
     await timers.close();
     for (final a in _alerts.values) {
       await a.close();
+    }
+    for (final s in _security.values) {
+      await s.close();
     }
     await backups.close();
     for (final m in _modes.values) {

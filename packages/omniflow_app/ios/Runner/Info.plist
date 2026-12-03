@@ -79,5 +79,11 @@
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>OmniFlow uses this phone's location to set a place's area and to tell when you arrive or leave. It keeps only which places you are in, never where you were.</string>
+	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
+	<string>With location all the time, OmniFlow can tell when you arrive at or leave a place even while it is closed. It keeps only which places you are in, never where you were.</string>
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>OmniFlow uses Bluetooth to list nearby Bluetooth devices and beacons, and to talk to your boards over Bluetooth.</string>
 </dict>
 </plist>

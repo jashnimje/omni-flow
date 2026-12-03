@@ -95,6 +95,16 @@ abstract interface class DriverChannel {
 /// ([fitWizPilot]) and, when the device has a `signingKey` secret, signed
 /// as WiZ firmware that answers `"env": "pro"` wants. An error reply is
 /// put in plain words and is never retried.
+/// Signs a command just before it goes out, once its request id is in.
+abstract interface class CommandSigner {
+  /// The line to send for [payload], or null to send it unsigned.
+  Future<String?> sign(ChannelRequest request, Map<String, Object?> payload);
+
+  /// Told each error [reply] to a signed command. True when the command is
+  /// worth signing again and sending once more (its counter was behind).
+  bool refused(ChannelRequest request, Map<String, Object?> reply);
+}
+
 class UdpJsonChannel implements DriverChannel {
   UdpJsonChannel(
     this._udp, {
@@ -102,7 +112,12 @@ class UdpJsonChannel implements DriverChannel {
     this._secrets,
     DateTime Function()? clock,
     this.onWarning,
+    this.signer,
   }) : _clock = clock ?? DateTime.now;
+
+  /// Signs the commands of the devices that want them signed (an OmniFlow
+  /// board with a key).
+  final CommandSigner? signer;
 
   final UdpTransport _udp;
   final TemplateRenderer _renderer;
@@ -119,6 +134,17 @@ class UdpJsonChannel implements DriverChannel {
 
   @override
   Future<ChannelReply> send(ChannelRequest request) async {
+    try {
+      return await _send(request, again: true);
+    } on _SignedAgain {
+      return _send(request, again: false);
+    }
+  }
+
+  Future<ChannelReply> _send(
+    ChannelRequest request, {
+    required bool again,
+  }) async {
     var payload = _renderer.render(request.command, request.context);
     final wiz = isWizPilot(request.manifest) && payload is Map;
     final name = request.device.name.isEmpty
@@ -162,10 +188,13 @@ class UdpJsonChannel implements DriverChannel {
         ? payload['method']
         : null;
     final reliability = request.manifest.reliability;
+    final signed = payload is Map && signer != null
+        ? await signer!.sign(request, Map<String, Object?>.from(payload))
+        : null;
     final reply = await _udp.request(
       InternetAddress(request.device.host),
       port,
-      utf8.encode(wiz ? wizJson(payload) : jsonEncode(payload)),
+      utf8.encode(signed ?? (wiz ? wizJson(payload) : jsonEncode(payload))),
       timeout: Duration(milliseconds: reliability.timeoutMs),
       retries: reliability.retries,
       accept: id == null && method == null
@@ -209,6 +238,9 @@ class UdpJsonChannel implements DriverChannel {
       );
     }
     if (decoded != null && decoded['event'] == 'error') {
+      if (signed != null && signer!.refused(request, decoded) && again) {
+        throw const _SignedAgain();
+      }
       throw CommandFailedException(
         '${request.device.id}: ${decoded['message'] ?? 'error'}',
       );
@@ -219,6 +251,12 @@ class UdpJsonChannel implements DriverChannel {
       sent: wiz ? Map<String, Object?>.from(sent as Map) : null,
     );
   }
+}
+
+/// A signed command was behind the device's counter: sign it and send it
+/// once more.
+class _SignedAgain implements Exception {
+  const _SignedAgain();
 }
 
 /// Runs an argv on a host: this machine for `local`, SSH otherwise.

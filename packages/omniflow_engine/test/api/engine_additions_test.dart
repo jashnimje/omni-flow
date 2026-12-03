@@ -876,6 +876,7 @@ void main() {
         'ask_before_tv',
         'bluetooth_connected',
         'web_value_notify',
+        'security_arm_when_away',
       ],
     );
     final filled =

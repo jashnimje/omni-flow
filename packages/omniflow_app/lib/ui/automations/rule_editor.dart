@@ -21,6 +21,8 @@ import 'review_page.dart';
 import 'look_picker.dart';
 import 'rule_blocks.dart';
 import 'rule_words.dart';
+import 'run_options.dart';
+import 'share_automation.dart';
 import 'test_run.dart';
 
 /// Opens the rule editor: a new rule, one started from [spec] (a filled
@@ -55,6 +57,7 @@ class RuleEditorPage extends ConsumerStatefulWidget {
     this.initial,
     this.name,
     this.startOff = false,
+    this.untrusted = false,
   });
 
   /// The rule to reopen, or null for a new one.
@@ -69,11 +72,15 @@ class RuleEditorPage extends ConsumerStatefulWidget {
   /// A copy saves switched off, so it never fires beside its original.
   final bool startOff;
 
+  /// A rule from a template someone shared: it saves as theirs, so a step
+  /// that runs commands waits for approval.
+  final bool untrusted;
+
   @override
   ConsumerState<RuleEditorPage> createState() => _RuleEditorPageState();
 }
 
-enum _Menu { rename, duplicate, history, remove }
+enum _Menu { rename, duplicate, share, template, history, remove }
 
 class _RuleEditorPageState extends ConsumerState<RuleEditorPage> {
   RuleDraft? _draft;
@@ -222,7 +229,7 @@ class _RuleEditorPageState extends ConsumerState<RuleEditorPage> {
         .saveRule(
           draft.spec.toJson(),
           id: widget.id,
-          trusted: widget.id == null || _approved,
+          trusted: !widget.untrusted && (widget.id == null || _approved),
           replace: replace,
         );
     if (!mounted) return;
@@ -394,7 +401,7 @@ class _RuleEditorPageState extends ConsumerState<RuleEditorPage> {
       case SentenceKind.when:
         await addTrigger(context, draft);
       case SentenceKind.onlyIf:
-        await addCondition(context, draft, spec.onlyIf);
+        await addCondition(context, draft, spec.onlyIf, path: 'onlyIf');
       default:
         await StepBlock(
           draft: draft,
@@ -424,6 +431,10 @@ class _RuleEditorPageState extends ConsumerState<RuleEditorPage> {
         await (draft.dirty
             ? navigator.push<void>(copy)
             : navigator.pushReplacement<void, void>(copy));
+      case _Menu.share:
+        await shareAutomation(context, ref, widget.id!, _name);
+      case _Menu.template:
+        await saveAsTemplate(context, ref, widget.id!, _name);
       case _Menu.history:
         await Navigator.of(context).push<void>(
           MaterialPageRoute(
@@ -508,6 +519,16 @@ class _RuleEditorPageState extends ConsumerState<RuleEditorPage> {
                     child: Text('Duplicate'),
                   ),
                   const PopupMenuItem(
+                    key: ValueKey('rule-share'),
+                    value: _Menu.share,
+                    child: Text('Share'),
+                  ),
+                  const PopupMenuItem(
+                    key: ValueKey('rule-save-template'),
+                    value: _Menu.template,
+                    child: Text('Save as a template'),
+                  ),
+                  const PopupMenuItem(
                     value: _Menu.history,
                     child: Text('Runs'),
                   ),
@@ -539,6 +560,12 @@ class _RuleEditorPageState extends ConsumerState<RuleEditorPage> {
                   onChanged: (v) => ref.read(ruleViewProvider.notifier).set(v),
                 ),
           banners: [
+            if (widget.untrusted)
+              const OmniBanner.info(
+                'From a shared template. Steps that run commands wait for '
+                'your approval after you save.',
+                key: ValueKey('rule-from-shared'),
+              ),
             if (!_approved)
               OmniBanner.warning(
                 'Made by an agent. It runs only after you approve this '
@@ -795,12 +822,19 @@ class _Options extends StatelessWidget {
   final RuleDraft draft;
   final VoidCallback onDiagram;
 
+  /// The engine's mode for a rule that names none.
+  static String _defaultMode(RuleSpec spec) =>
+      spec.then.any((s) => s is KeepStep) ? RunModes.parallel : RunModes.single;
+
   /// What is set, so most people never need to open it.
   static String _summary(RuleSpec spec) {
     final set = [
       if (spec.askFirst) 'Asks first',
       if (spec.notifyOnRun) 'Notifies',
       if (spec.stopOnError) 'Stops on a failure',
+      if (spec.mode case final mode?) runModeWords(mode),
+      if (spec.cooldownSeconds > 0)
+        '${durationText(spec.cooldownSeconds * 1000)} between runs',
     ];
     return set.isEmpty ? 'Ask first, notify, colour and icon' : set.join(', ');
   }
@@ -865,6 +899,47 @@ class _Options extends StatelessWidget {
               draft.changed();
             },
           ),
+        ),
+        OmniListRow(
+          key: const ValueKey('rule-run-mode'),
+          icon: OmniIcons.repeat,
+          title: 'If it starts again while running',
+          subtitle:
+              draft.errorAt('mode') ??
+              runModeWords(spec.mode ?? _defaultMode(spec)),
+          subtitleLines: 2,
+          chevron: true,
+          onTap: () async {
+            final mode = await pickRunMode(
+              context,
+              spec.mode ?? _defaultMode(spec),
+              keeps: keeps,
+            );
+            if (mode == null) return;
+            spec.mode = mode == _defaultMode(spec) && spec.mode == null
+                ? null
+                : mode;
+            draft.changed();
+          },
+        ),
+        OmniListRow(
+          key: const ValueKey('rule-cooldown'),
+          icon: OmniIcons.wait,
+          title: 'Wait between runs',
+          subtitle:
+              draft.errorAt('cooldownSeconds') ??
+              (spec.cooldownSeconds > 0
+                  ? 'At least ${durationText(spec.cooldownSeconds * 1000)} '
+                        'between two runs'
+                  : 'None: it runs every time'),
+          subtitleLines: 2,
+          chevron: true,
+          onTap: () async {
+            final seconds = await pickCooldown(context, spec.cooldownSeconds);
+            if (seconds == null) return;
+            spec.cooldownSeconds = seconds;
+            draft.changed();
+          },
         ),
         OmniListRow(
           key: const ValueKey('rule-look'),

@@ -12,9 +12,16 @@ const houseModeThing = 'house_mode';
 /// `timers.ended` with `{timer, name}`, matched on `timer`.
 const timersThing = 'timers';
 
+/// The thing the security mode lives on: `{"state": "security.state",
+/// "value": "armed_away"}` checks it, `{"do": "security.arm_away"}`,
+/// `security.arm_home` and `security.disarm` change it, and the events
+/// `security.changed` (`{state, previous}`) and `security.triggered`
+/// (`{sensor, thing, name}`) start rules.
+const securityThing = 'security';
+
 /// The ids of the engine's own things, which no device may take: one
 /// would hide the built-in thing from rules and the device list.
-const reservedThingIds = {houseModeThing, timersThing};
+const reservedThingIds = {houseModeThing, timersThing, securityThing};
 
 /// The modes every home has, in the order the picker shows them.
 const builtInModes = ['home', 'away', 'night', 'vacation'];
@@ -84,12 +91,61 @@ final _timersManifest = DriverManifest.parse({
   ],
 });
 
+final _securityManifest = DriverManifest.parse({
+  'schemaVersion': 1,
+  'id': securityThing,
+  'name': 'Security',
+  'category': 'home',
+  'icon': 'lock',
+  'transport': {'type': 'virtual'},
+  'capabilities': [
+    {
+      'id': 'state',
+      'type': 'sensor',
+      'label': 'Security',
+      'stateJsonPath': r'$.state',
+      'values': [
+        'disarmed',
+        'exit_delay',
+        'armed_away',
+        'armed_home',
+        'entry_delay',
+        'triggered',
+      ],
+    },
+    {
+      'id': 'arm_away',
+      'type': 'action',
+      'label': 'Arm away',
+      'command': {'arm': 'away'},
+    },
+    {
+      'id': 'arm_home',
+      'type': 'action',
+      'label': 'Arm at home',
+      'command': {'arm': 'home'},
+    },
+    // Disarming opens the home, so an automation an agent saves with it
+    // waits for the user.
+    {
+      'id': 'disarm',
+      'type': 'action',
+      'label': 'Disarm',
+      'command': {'disarm': true},
+      'highRisk': true,
+    },
+    {'id': 'changed', 'type': 'event', 'label': 'Security changes'},
+    {'id': 'triggered', 'type': 'event', 'label': 'The alarm goes off'},
+  ],
+});
+
 /// The things the engine itself is, by id, which a flow may name though no
 /// device row holds them. A device the user added under one of these ids
 /// keeps it, and the built-in one is then not offered.
 final builtInThings = <String, DriverManifest>{
   houseModeThing: _modeManifest,
   timersThing: _timersManifest,
+  securityThing: _securityManifest,
 };
 
 /// [name] as an id: lower case, with every run of other characters one
@@ -133,12 +189,38 @@ String? houseTriggerWords(Map<Object?, Object?> t) {
       return timer is String
           ? 'timer ${houseNameOf(timer)} ends'
           : 'a timer ends';
+    case '$securityThing.triggered':
+      return 'the alarm goes off';
+    case '$securityThing.changed':
+      final state = match is Map ? match['state'] : null;
+      return state is String
+          ? 'security changes to ${securityStateWords(state)}'
+          : 'security changes';
   }
   return null;
 }
 
+/// A security state as a rule's words say it: "armed away".
+String securityStateWords(String state) => switch (state) {
+  'disarmed' => 'off',
+  'exit_delay' => 'arming',
+  'armed_away' => 'armed away',
+  'armed_home' => 'armed at home',
+  'entry_delay' => 'waiting to be disarmed',
+  'triggered' => 'the alarm going off',
+  _ => state.replaceAll('_', ' '),
+};
+
 /// A check on the house mode in words, or null for any other check.
 String? houseConditionWords(Map<Object?, Object?> c) {
+  if (c['state'] == '$securityThing.state' && c['value'] is String) {
+    final state = securityStateWords(c['value'] as String);
+    return switch (c['op']) {
+      '==' => 'security is $state',
+      '!=' => 'security is not $state',
+      _ => null,
+    };
+  }
   if (c['state'] != '$houseModeThing.mode') return null;
   final value = c['value'];
   if (value is! String) return null;
@@ -167,6 +249,12 @@ String? houseStepWords(Map<Object?, Object?> s) {
       return 'pause timer $name';
     case '$timersThing.resume':
       return 'resume timer $name';
+    case '$securityThing.arm_away':
+      return 'arm security, away';
+    case '$securityThing.arm_home':
+      return 'arm security, at home';
+    case '$securityThing.disarm':
+      return 'disarm security';
   }
   return null;
 }

@@ -864,9 +864,14 @@ void main() {
       expect(find.text('Sunset to sunrise'), findsOneWidget);
       await tapKey(tester, 'offer-save');
       final step = ((await saved())['then'] as List).single as Map;
+      // The sun window, which moves with the seasons, never today's times.
       expect((step['if'] as List).last, {
-        'between': ['17:52', '06:21'],
+        'sun': {'after': 'sunset', 'before': 'sunrise'},
       });
+      expect(
+        (step['if'] as List).any((c) => c is Map && c.containsKey('between')),
+        isFalse,
+      );
     });
 
     testWidgets('a button toggles the light it is given', (tester) async {

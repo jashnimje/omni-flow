@@ -332,12 +332,20 @@ class AutomationNotifier {
     String title,
   ) async {
     final thing = '${e['thing'] ?? ''}';
-    final family = alert == 'battery' ? 'battery' : 'online';
+    // The security mode's notices (come in, the alarm) replace each other
+    // and open the security page.
+    final family = switch (alert) {
+      'battery' || 'security' => alert,
+      _ => 'online',
+    };
     await _post(
       channel: alertsChannel,
       id: 'alert/$thing/$family'.hashCode & 0x7fffffff,
       title: title,
       body: e['body'] as String?,
+      link: alert == 'security'
+          ? 'omniflow://open${const SecurityLink().location}'
+          : null,
     );
   }
 

@@ -40,7 +40,7 @@ Future<RuleTrigger?> pickTrigger(
     onTap: form == null ? null : _then(form),
   );
   const me = 'Me', onPhone = 'This phone', inThings = 'Things';
-  const time = 'Time';
+  const time = 'Time', messages = 'Messages';
   final picked = await showLibrary<Object>(
     context,
     title: thingsOnly ? 'Wait until…' : 'When…',
@@ -52,6 +52,7 @@ Future<RuleTrigger?> pickTrigger(
       if (onThisPhone) onPhone,
       inThings,
       if (onThisPhone) phoneMoreCategory,
+      if (!thingsOnly) messages,
     ],
     choices: [
       if (words.people.isNotEmpty)
@@ -198,6 +199,24 @@ Future<RuleTrigger?> pickTrigger(
           icon: OmniIcons.action,
           category: time,
           onTap: (c) async => Navigator.of(c).pop(const ManualTrigger()),
+        ),
+        choice(
+          messages,
+          'pick-mqtt',
+          'A message arrives',
+          OmniIcons.packets,
+          mqttTriggerForm,
+          subtitle: 'on a topic of your message broker',
+          keywords: 'mqtt topic broker',
+        ),
+        choice(
+          messages,
+          'pick-webhook',
+          'Another service calls in',
+          AutomationIcons.web,
+          webhookTriggerForm,
+          subtitle: 'a webhook on the hub',
+          keywords: 'webhook web call',
         ),
         LibraryChoice(
           key: 'pick-engine-start',
@@ -464,6 +483,8 @@ Future<RuleTrigger?> editTrigger(
     SunTrigger() => sunTriggerForm(context, t),
     IntervalTrigger() => intervalTriggerForm(context, t),
     PeopleTrigger() => peopleTriggerForm(context, t),
+    MqttTrigger() => mqttTriggerForm(context, t),
+    WebhookTrigger() => webhookTriggerForm(context, t),
     _ => null,
   };
 }

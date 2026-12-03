@@ -8,6 +8,7 @@ import 'conditions.dart';
 import 'executor.dart';
 import 'flow.dart';
 import 'hold_triggers.dart';
+import 'message_parts.dart' show mqttTriggerMessage;
 import 'node_types.dart';
 import 'people_triggers.dart';
 import 'skips.dart';
@@ -54,7 +55,7 @@ abstract interface class FlowHost {
 
 /// Runs enabled flows: turns engine events and timers into trigger firings,
 /// and gives each FlowRunner its effects.
-class FlowEngine implements FlowEffects, PeopleSource {
+class FlowEngine implements FlowEffects, PeopleSource, HomeSource {
   FlowEngine(
     this._host, {
     this._clock = const SystemFlowClock(),
@@ -164,6 +165,7 @@ class FlowEngine implements FlowEffects, PeopleSource {
           webSecret: _host.webSecret,
           asks: asks,
           onNode: _onNode,
+          mqtt: _publish,
         );
         _runners[f.id] = runner;
         if (_timersOn) _startTimers(runner);
@@ -174,8 +176,99 @@ class FlowEngine implements FlowEffects, PeopleSource {
       }
     }
     _track(_refreshFromHost());
+    onTriggersChanged?.call();
     return failures;
   }
+
+  // Messages from other services ----------------------------------------------
+
+  /// Sends a publish step's message. Set by the engine; without it a
+  /// publish step fails.
+  MqttPublisher? mqttPublisher;
+
+  /// The broker a message trigger or publish step naming none uses.
+  String? defaultMqttBroker;
+
+  /// Told after every [load], so the engine listens on the topics the
+  /// running automations' message triggers name.
+  void Function()? onTriggersChanged;
+
+  Future<void> _publish({
+    String? broker,
+    required String topic,
+    required String payload,
+    bool retain = false,
+    int qos = 1,
+    String? flowId,
+  }) {
+    final send = mqttPublisher;
+    if (send == null) {
+      throw StateError('this engine has no broker to send messages on');
+    }
+    return send(
+      broker: broker ?? defaultMqttBroker,
+      topic: topic,
+      payload: payload,
+      retain: retain,
+      qos: qos,
+      flowId: flowId,
+    );
+  }
+
+  /// The topic filters the running automations' message triggers listen
+  /// on, by broker id (null for the default broker).
+  Map<String?, Set<String>> get mqttFilters {
+    final out = <String?, Set<String>>{};
+    for (final (_, n) in _triggers('mqtt_message')) {
+      final filter = n.config['topic'];
+      if (filter is! String) continue;
+      out.putIfAbsent(n.config['broker'] as String?, () => {}).add(filter);
+    }
+    return out;
+  }
+
+  /// A message [text] arrived on [topic] of [broker]: starts each running
+  /// automation whose message trigger it matches.
+  void mqttMessage({
+    required String broker,
+    required String topic,
+    required String text,
+    bool retained = false,
+  }) {
+    Map<String, Object?>? matched(NodeSpec n) => mqttTriggerMessage(
+      n.config,
+      broker: broker,
+      defaultBroker: defaultMqttBroker,
+      topic: topic,
+      text: text,
+      retained: retained,
+    );
+    for (final (r, n) in _triggers('mqtt_message').toList()) {
+      if (matched(n) case final msg?) _fire(r, n, msg);
+    }
+    for (final (f, why, n) in _idleTriggers('mqtt_message')) {
+      if (matched(n) != null) _skipIdle(f, n, why);
+    }
+  }
+
+  /// The webhook [id] was called with [msg] (`payload`, `query`,
+  /// `method`): starts each running automation it triggers, and says how
+  /// many started.
+  int webhookCalled(String id, Map<String, Object?> msg) {
+    var started = 0;
+    for (final (r, n) in _triggers('webhook').toList()) {
+      if (n.config['webhook'] != id) continue;
+      _fire(r, n, {...msg, 'webhook': id});
+      started++;
+    }
+    for (final (f, why, n) in _idleTriggers('webhook')) {
+      if (n.config['webhook'] == id) _skipIdle(f, n, why);
+    }
+    return started;
+  }
+
+  @override
+  HomeLocation? homeOf(String flowId) => locationOf(flowId);
 
   /// Reads the people and the automations that do not run from a host
   /// that tells them.

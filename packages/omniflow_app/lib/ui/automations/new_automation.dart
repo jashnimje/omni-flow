@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../api/engine_calls.dart';
+import '../../api/share_calls.dart';
 import '../../rules/things.dart';
 import '../../state/providers.dart';
 import '../design/automation_look.dart';
@@ -13,6 +14,7 @@ import 'link_sheet.dart';
 import 'rule_editor.dart';
 import 'rule_words.dart';
 import 'scenes.dart' show openSceneEditor;
+import 'share_automation.dart';
 import 'type_it_page.dart' show openTypeIt;
 
 /// The New button of Automations: a rule, a quick link, or a template.
@@ -33,6 +35,8 @@ Future<void> openNewAutomation(BuildContext tabContext) async {
       await showOmniSheet<void>(tabContext, builder: (_) => const LinkSheet());
     case _NewScene():
       await openSceneEditor(tabContext);
+    case _NewImport():
+      await openImport(tabContext);
     case _NewTemplate(:final template):
       await Navigator.of(tabContext).push<void>(
         MaterialPageRoute(builder: (_) => TemplatePage(template: template)),
@@ -58,6 +62,10 @@ class _NewLink extends _NewChoice {
 
 class _NewScene extends _NewChoice {
   const _NewScene();
+}
+
+class _NewImport extends _NewChoice {
+  const _NewImport();
 }
 
 class _NewTemplate extends _NewChoice {
@@ -116,6 +124,15 @@ class _NewSheet extends ConsumerWidget {
           subtitle: 'Several things set at once, run with one tap',
           chevron: true,
           onTap: () => pick(const _NewScene()),
+        ),
+        OmniListRow(
+          key: const ValueKey('new-import'),
+          icon: OmniIcons.upload,
+          title: 'From a file someone shared',
+          subtitle: 'An automation or a template, from a file or text',
+          subtitleLines: 2,
+          chevron: true,
+          onTap: () => pick(const _NewImport()),
         ),
         // A caption, so it does not stack on the first group's heading.
         Padding(
@@ -314,9 +331,36 @@ class _TemplatePageState extends ConsumerState<TemplatePage> {
     }
     await Navigator.of(context).pushReplacement(
       MaterialPageRoute<void>(
-        builder: (_) => RuleEditorPage(initial: reply.value),
+        builder: (_) => RuleEditorPage(
+          initial: reply.value,
+          untrusted: widget.template.imported,
+        ),
       ),
     );
+  }
+
+  Future<void> _remove() async {
+    final t = widget.template;
+    final ok = await confirm(
+      context,
+      title: 'Remove ${t.name}?',
+      body:
+          'The template goes. Automations you made from it stay as they '
+          'are.',
+      action: 'Remove',
+      destructive: true,
+    );
+    if (!ok || !mounted) return;
+    final reply = await ShareApi(ref.read(engineClientProvider))
+        .removeTemplate(t.id);
+    if (!mounted) return;
+    if (reply.failure case final f?) {
+      setState(() => _error = f.message);
+      return;
+    }
+    ref.invalidate(_templatesProvider);
+    showMessage('Removed ${t.name}');
+    Navigator.of(context).pop();
   }
 
   @override
@@ -327,13 +371,37 @@ class _TemplatePageState extends ConsumerState<TemplatePage> {
         _values['person'] == null) {
       _values['person'] = words.me;
     }
+    final template = widget.template;
     return FormPage(
       title: widget.template.name,
+      actions: [
+        if (template.user) ...[
+          OmniIconAction(
+            key: const ValueKey('template-share'),
+            icon: OmniIcons.upload,
+            label: 'Share this template',
+            onPressed: () =>
+                shareTemplate(context, ref, template.id, template.name),
+          ),
+          OmniIconAction(
+            key: const ValueKey('template-remove'),
+            icon: OmniIcons.delete,
+            label: 'Remove this template',
+            onPressed: _remove,
+          ),
+        ],
+      ],
       commitLabel: 'Continue',
       commitKey: const ValueKey('template-continue'),
       onCommit: _busy || !_ready ? null : _continue,
       missing: _busy ? null : 'Fill in every part first.',
       banners: [
+        if (template.imported)
+          const OmniBanner.info(
+            'Someone shared this. Steps that run commands wait for your '
+            'approval.',
+            key: ValueKey('template-shared'),
+          ),
         if (_error != null)
           OmniBanner.error(_error!, key: const ValueKey('template-error')),
       ],

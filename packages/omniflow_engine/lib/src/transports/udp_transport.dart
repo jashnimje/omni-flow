@@ -16,9 +16,13 @@ class UdpDatagram {
 }
 
 class TransportTimeoutException implements Exception {
-  TransportTimeoutException(this.message);
+  TransportTimeoutException(this.message, {this.mayHaveMoved = true});
 
   final String message;
+
+  /// Whether the device may answer at another address, so looking it up
+  /// again is worth it. A board known to be asleep has not moved.
+  final bool mayHaveMoved;
 
   @override
   String toString() => 'TransportTimeoutException: $message';

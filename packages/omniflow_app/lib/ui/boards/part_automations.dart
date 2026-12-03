@@ -189,7 +189,8 @@ class _PartAutomationState extends ConsumerState<PartAutomationPage> {
   static String _hhmm(DateTime t) =>
       '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
 
-  /// The window as two `HH:MM` times, or null for any time.
+  /// The window as two `HH:MM` times: today's sunset and sunrise for the
+  /// sun window, shown as an example, or null for any time.
   (String, String)? get _between => switch (_window ?? LightWindow.night) {
     LightWindow.sun when _sunKnown => (
       _hhmm(_home!.sunset!),
@@ -198,6 +199,10 @@ class _PartAutomationState extends ConsumerState<PartAutomationPage> {
     LightWindow.always => null,
     _ => ('23:00', '06:00'),
   };
+
+  /// Whether the window follows the sun: saved as the sun condition, so it
+  /// moves with the seasons, not as today's two times.
+  bool get _bySun => _window == LightWindow.sun && _sunKnown;
 
   _Light? _light(List<_Light> lights) =>
       lights.where((l) => l.thing.id == _lightId).firstOrNull ??
@@ -212,7 +217,12 @@ class _PartAutomationState extends ConsumerState<PartAutomationPage> {
         'motion': _source,
         'light': light!.ref(light.toggle),
         'delay': (_minutes.round() * 60000),
-        if (_between case (final from, final to)) ...{'from': from, 'to': to},
+        if (_bySun)
+          'sun': {'after': 'sunset', 'before': 'sunrise'}
+        else if (_between case (final from, final to)) ...{
+          'from': from,
+          'to': to,
+        },
         if (light.level case final level?) ...{
           'level': light.ref(level),
           'brightness': _brightness.round(),
@@ -384,8 +394,8 @@ class _PartAutomationState extends ConsumerState<PartAutomationPage> {
           padding: const EdgeInsets.only(top: OmniSpace.sm),
           child: Text(
             _window == LightWindow.sun
-                ? 'From ${clock(from)} to ${clock(to)}, today\'s sunset and '
-                      'sunrise. The times stay as they are now.'
+                ? 'From sunset to sunrise, today ${clock(from)} to '
+                      '${clock(to)}. It moves with the seasons.'
                 : 'From ${clock(from)} to ${clock(to)}.',
             key: const ValueKey('offer-window-words'),
             style: OmniText.captionOf(context),

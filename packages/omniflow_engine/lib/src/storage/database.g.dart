@@ -3794,6 +3794,669 @@ class HouseRecordsCompanion extends UpdateCompanion<HouseRow> {
   }
 }
 
+class $HistoryRollupsTable extends HistoryRollups
+    with TableInfo<$HistoryRollupsTable, RollupRow> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $HistoryRollupsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _deviceIdMeta = const VerificationMeta(
+    'deviceId',
+  );
+  @override
+  late final GeneratedColumn<String> deviceId = GeneratedColumn<String>(
+    'device_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _keyMeta = const VerificationMeta('key');
+  @override
+  late final GeneratedColumn<String> key = GeneratedColumn<String>(
+    'key',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _spanMeta = const VerificationMeta('span');
+  @override
+  late final GeneratedColumn<String> span = GeneratedColumn<String>(
+    'span',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _startMeta = const VerificationMeta('start');
+  @override
+  late final GeneratedColumn<DateTime> start = GeneratedColumn<DateTime>(
+    'start',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _samplesMeta = const VerificationMeta(
+    'samples',
+  );
+  @override
+  late final GeneratedColumn<int> samples = GeneratedColumn<int>(
+    'samples',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _numbersMeta = const VerificationMeta(
+    'numbers',
+  );
+  @override
+  late final GeneratedColumn<int> numbers = GeneratedColumn<int>(
+    'numbers',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _minValueMeta = const VerificationMeta(
+    'minValue',
+  );
+  @override
+  late final GeneratedColumn<double> minValue = GeneratedColumn<double>(
+    'min_value',
+    aliasedName,
+    true,
+    type: DriftSqlType.double,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _maxValueMeta = const VerificationMeta(
+    'maxValue',
+  );
+  @override
+  late final GeneratedColumn<double> maxValue = GeneratedColumn<double>(
+    'max_value',
+    aliasedName,
+    true,
+    type: DriftSqlType.double,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _sumValueMeta = const VerificationMeta(
+    'sumValue',
+  );
+  @override
+  late final GeneratedColumn<double> sumValue = GeneratedColumn<double>(
+    'sum_value',
+    aliasedName,
+    true,
+    type: DriftSqlType.double,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _lastJsonMeta = const VerificationMeta(
+    'lastJson',
+  );
+  @override
+  late final GeneratedColumn<String> lastJson = GeneratedColumn<String>(
+    'last_json',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _lastAtMeta = const VerificationMeta('lastAt');
+  @override
+  late final GeneratedColumn<DateTime> lastAt = GeneratedColumn<DateTime>(
+    'last_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    deviceId,
+    key,
+    span,
+    start,
+    samples,
+    numbers,
+    minValue,
+    maxValue,
+    sumValue,
+    lastJson,
+    lastAt,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'history_rollups';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<RollupRow> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('device_id')) {
+      context.handle(
+        _deviceIdMeta,
+        deviceId.isAcceptableOrUnknown(data['device_id']!, _deviceIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_deviceIdMeta);
+    }
+    if (data.containsKey('key')) {
+      context.handle(
+        _keyMeta,
+        key.isAcceptableOrUnknown(data['key']!, _keyMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_keyMeta);
+    }
+    if (data.containsKey('span')) {
+      context.handle(
+        _spanMeta,
+        span.isAcceptableOrUnknown(data['span']!, _spanMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_spanMeta);
+    }
+    if (data.containsKey('start')) {
+      context.handle(
+        _startMeta,
+        start.isAcceptableOrUnknown(data['start']!, _startMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_startMeta);
+    }
+    if (data.containsKey('samples')) {
+      context.handle(
+        _samplesMeta,
+        samples.isAcceptableOrUnknown(data['samples']!, _samplesMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_samplesMeta);
+    }
+    if (data.containsKey('numbers')) {
+      context.handle(
+        _numbersMeta,
+        numbers.isAcceptableOrUnknown(data['numbers']!, _numbersMeta),
+      );
+    }
+    if (data.containsKey('min_value')) {
+      context.handle(
+        _minValueMeta,
+        minValue.isAcceptableOrUnknown(data['min_value']!, _minValueMeta),
+      );
+    }
+    if (data.containsKey('max_value')) {
+      context.handle(
+        _maxValueMeta,
+        maxValue.isAcceptableOrUnknown(data['max_value']!, _maxValueMeta),
+      );
+    }
+    if (data.containsKey('sum_value')) {
+      context.handle(
+        _sumValueMeta,
+        sumValue.isAcceptableOrUnknown(data['sum_value']!, _sumValueMeta),
+      );
+    }
+    if (data.containsKey('last_json')) {
+      context.handle(
+        _lastJsonMeta,
+        lastJson.isAcceptableOrUnknown(data['last_json']!, _lastJsonMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_lastJsonMeta);
+    }
+    if (data.containsKey('last_at')) {
+      context.handle(
+        _lastAtMeta,
+        lastAt.isAcceptableOrUnknown(data['last_at']!, _lastAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_lastAtMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {deviceId, key, span, start};
+  @override
+  RollupRow map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return RollupRow(
+      deviceId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}device_id'],
+      )!,
+      key: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}key'],
+      )!,
+      span: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}span'],
+      )!,
+      start: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}start'],
+      )!,
+      samples: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}samples'],
+      )!,
+      numbers: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}numbers'],
+      )!,
+      minValue: attachedDatabase.typeMapping.read(
+        DriftSqlType.double,
+        data['${effectivePrefix}min_value'],
+      ),
+      maxValue: attachedDatabase.typeMapping.read(
+        DriftSqlType.double,
+        data['${effectivePrefix}max_value'],
+      ),
+      sumValue: attachedDatabase.typeMapping.read(
+        DriftSqlType.double,
+        data['${effectivePrefix}sum_value'],
+      ),
+      lastJson: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}last_json'],
+      )!,
+      lastAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}last_at'],
+      )!,
+    );
+  }
+
+  @override
+  $HistoryRollupsTable createAlias(String alias) {
+    return $HistoryRollupsTable(attachedDatabase, alias);
+  }
+}
+
+class RollupRow extends DataClass implements Insertable<RollupRow> {
+  final String deviceId;
+  final String key;
+
+  /// `hour` or `day`.
+  final String span;
+
+  /// When the bucket starts: the hour in UTC, or the local midnight.
+  final DateTime start;
+
+  /// How many changes fell in the bucket, and how many of them were
+  /// numbers.
+  final int samples;
+  final int numbers;
+  final double? minValue;
+  final double? maxValue;
+  final double? sumValue;
+
+  /// The newest value in the bucket, and when it came.
+  final String lastJson;
+  final DateTime lastAt;
+  const RollupRow({
+    required this.deviceId,
+    required this.key,
+    required this.span,
+    required this.start,
+    required this.samples,
+    required this.numbers,
+    this.minValue,
+    this.maxValue,
+    this.sumValue,
+    required this.lastJson,
+    required this.lastAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['device_id'] = Variable<String>(deviceId);
+    map['key'] = Variable<String>(key);
+    map['span'] = Variable<String>(span);
+    map['start'] = Variable<DateTime>(start);
+    map['samples'] = Variable<int>(samples);
+    map['numbers'] = Variable<int>(numbers);
+    if (!nullToAbsent || minValue != null) {
+      map['min_value'] = Variable<double>(minValue);
+    }
+    if (!nullToAbsent || maxValue != null) {
+      map['max_value'] = Variable<double>(maxValue);
+    }
+    if (!nullToAbsent || sumValue != null) {
+      map['sum_value'] = Variable<double>(sumValue);
+    }
+    map['last_json'] = Variable<String>(lastJson);
+    map['last_at'] = Variable<DateTime>(lastAt);
+    return map;
+  }
+
+  HistoryRollupsCompanion toCompanion(bool nullToAbsent) {
+    return HistoryRollupsCompanion(
+      deviceId: Value(deviceId),
+      key: Value(key),
+      span: Value(span),
+      start: Value(start),
+      samples: Value(samples),
+      numbers: Value(numbers),
+      minValue: minValue == null && nullToAbsent
+          ? const Value.absent()
+          : Value(minValue),
+      maxValue: maxValue == null && nullToAbsent
+          ? const Value.absent()
+          : Value(maxValue),
+      sumValue: sumValue == null && nullToAbsent
+          ? const Value.absent()
+          : Value(sumValue),
+      lastJson: Value(lastJson),
+      lastAt: Value(lastAt),
+    );
+  }
+
+  factory RollupRow.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return RollupRow(
+      deviceId: serializer.fromJson<String>(json['deviceId']),
+      key: serializer.fromJson<String>(json['key']),
+      span: serializer.fromJson<String>(json['span']),
+      start: serializer.fromJson<DateTime>(json['start']),
+      samples: serializer.fromJson<int>(json['samples']),
+      numbers: serializer.fromJson<int>(json['numbers']),
+      minValue: serializer.fromJson<double?>(json['minValue']),
+      maxValue: serializer.fromJson<double?>(json['maxValue']),
+      sumValue: serializer.fromJson<double?>(json['sumValue']),
+      lastJson: serializer.fromJson<String>(json['lastJson']),
+      lastAt: serializer.fromJson<DateTime>(json['lastAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'deviceId': serializer.toJson<String>(deviceId),
+      'key': serializer.toJson<String>(key),
+      'span': serializer.toJson<String>(span),
+      'start': serializer.toJson<DateTime>(start),
+      'samples': serializer.toJson<int>(samples),
+      'numbers': serializer.toJson<int>(numbers),
+      'minValue': serializer.toJson<double?>(minValue),
+      'maxValue': serializer.toJson<double?>(maxValue),
+      'sumValue': serializer.toJson<double?>(sumValue),
+      'lastJson': serializer.toJson<String>(lastJson),
+      'lastAt': serializer.toJson<DateTime>(lastAt),
+    };
+  }
+
+  RollupRow copyWith({
+    String? deviceId,
+    String? key,
+    String? span,
+    DateTime? start,
+    int? samples,
+    int? numbers,
+    Value<double?> minValue = const Value.absent(),
+    Value<double?> maxValue = const Value.absent(),
+    Value<double?> sumValue = const Value.absent(),
+    String? lastJson,
+    DateTime? lastAt,
+  }) => RollupRow(
+    deviceId: deviceId ?? this.deviceId,
+    key: key ?? this.key,
+    span: span ?? this.span,
+    start: start ?? this.start,
+    samples: samples ?? this.samples,
+    numbers: numbers ?? this.numbers,
+    minValue: minValue.present ? minValue.value : this.minValue,
+    maxValue: maxValue.present ? maxValue.value : this.maxValue,
+    sumValue: sumValue.present ? sumValue.value : this.sumValue,
+    lastJson: lastJson ?? this.lastJson,
+    lastAt: lastAt ?? this.lastAt,
+  );
+  RollupRow copyWithCompanion(HistoryRollupsCompanion data) {
+    return RollupRow(
+      deviceId: data.deviceId.present ? data.deviceId.value : this.deviceId,
+      key: data.key.present ? data.key.value : this.key,
+      span: data.span.present ? data.span.value : this.span,
+      start: data.start.present ? data.start.value : this.start,
+      samples: data.samples.present ? data.samples.value : this.samples,
+      numbers: data.numbers.present ? data.numbers.value : this.numbers,
+      minValue: data.minValue.present ? data.minValue.value : this.minValue,
+      maxValue: data.maxValue.present ? data.maxValue.value : this.maxValue,
+      sumValue: data.sumValue.present ? data.sumValue.value : this.sumValue,
+      lastJson: data.lastJson.present ? data.lastJson.value : this.lastJson,
+      lastAt: data.lastAt.present ? data.lastAt.value : this.lastAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('RollupRow(')
+          ..write('deviceId: $deviceId, ')
+          ..write('key: $key, ')
+          ..write('span: $span, ')
+          ..write('start: $start, ')
+          ..write('samples: $samples, ')
+          ..write('numbers: $numbers, ')
+          ..write('minValue: $minValue, ')
+          ..write('maxValue: $maxValue, ')
+          ..write('sumValue: $sumValue, ')
+          ..write('lastJson: $lastJson, ')
+          ..write('lastAt: $lastAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    deviceId,
+    key,
+    span,
+    start,
+    samples,
+    numbers,
+    minValue,
+    maxValue,
+    sumValue,
+    lastJson,
+    lastAt,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is RollupRow &&
+          other.deviceId == this.deviceId &&
+          other.key == this.key &&
+          other.span == this.span &&
+          other.start == this.start &&
+          other.samples == this.samples &&
+          other.numbers == this.numbers &&
+          other.minValue == this.minValue &&
+          other.maxValue == this.maxValue &&
+          other.sumValue == this.sumValue &&
+          other.lastJson == this.lastJson &&
+          other.lastAt == this.lastAt);
+}
+
+class HistoryRollupsCompanion extends UpdateCompanion<RollupRow> {
+  final Value<String> deviceId;
+  final Value<String> key;
+  final Value<String> span;
+  final Value<DateTime> start;
+  final Value<int> samples;
+  final Value<int> numbers;
+  final Value<double?> minValue;
+  final Value<double?> maxValue;
+  final Value<double?> sumValue;
+  final Value<String> lastJson;
+  final Value<DateTime> lastAt;
+  final Value<int> rowid;
+  const HistoryRollupsCompanion({
+    this.deviceId = const Value.absent(),
+    this.key = const Value.absent(),
+    this.span = const Value.absent(),
+    this.start = const Value.absent(),
+    this.samples = const Value.absent(),
+    this.numbers = const Value.absent(),
+    this.minValue = const Value.absent(),
+    this.maxValue = const Value.absent(),
+    this.sumValue = const Value.absent(),
+    this.lastJson = const Value.absent(),
+    this.lastAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  HistoryRollupsCompanion.insert({
+    required String deviceId,
+    required String key,
+    required String span,
+    required DateTime start,
+    required int samples,
+    this.numbers = const Value.absent(),
+    this.minValue = const Value.absent(),
+    this.maxValue = const Value.absent(),
+    this.sumValue = const Value.absent(),
+    required String lastJson,
+    required DateTime lastAt,
+    this.rowid = const Value.absent(),
+  }) : deviceId = Value(deviceId),
+       key = Value(key),
+       span = Value(span),
+       start = Value(start),
+       samples = Value(samples),
+       lastJson = Value(lastJson),
+       lastAt = Value(lastAt);
+  static Insertable<RollupRow> custom({
+    Expression<String>? deviceId,
+    Expression<String>? key,
+    Expression<String>? span,
+    Expression<DateTime>? start,
+    Expression<int>? samples,
+    Expression<int>? numbers,
+    Expression<double>? minValue,
+    Expression<double>? maxValue,
+    Expression<double>? sumValue,
+    Expression<String>? lastJson,
+    Expression<DateTime>? lastAt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (deviceId != null) 'device_id': deviceId,
+      if (key != null) 'key': key,
+      if (span != null) 'span': span,
+      if (start != null) 'start': start,
+      if (samples != null) 'samples': samples,
+      if (numbers != null) 'numbers': numbers,
+      if (minValue != null) 'min_value': minValue,
+      if (maxValue != null) 'max_value': maxValue,
+      if (sumValue != null) 'sum_value': sumValue,
+      if (lastJson != null) 'last_json': lastJson,
+      if (lastAt != null) 'last_at': lastAt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  HistoryRollupsCompanion copyWith({
+    Value<String>? deviceId,
+    Value<String>? key,
+    Value<String>? span,
+    Value<DateTime>? start,
+    Value<int>? samples,
+    Value<int>? numbers,
+    Value<double?>? minValue,
+    Value<double?>? maxValue,
+    Value<double?>? sumValue,
+    Value<String>? lastJson,
+    Value<DateTime>? lastAt,
+    Value<int>? rowid,
+  }) {
+    return HistoryRollupsCompanion(
+      deviceId: deviceId ?? this.deviceId,
+      key: key ?? this.key,
+      span: span ?? this.span,
+      start: start ?? this.start,
+      samples: samples ?? this.samples,
+      numbers: numbers ?? this.numbers,
+      minValue: minValue ?? this.minValue,
+      maxValue: maxValue ?? this.maxValue,
+      sumValue: sumValue ?? this.sumValue,
+      lastJson: lastJson ?? this.lastJson,
+      lastAt: lastAt ?? this.lastAt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (deviceId.present) {
+      map['device_id'] = Variable<String>(deviceId.value);
+    }
+    if (key.present) {
+      map['key'] = Variable<String>(key.value);
+    }
+    if (span.present) {
+      map['span'] = Variable<String>(span.value);
+    }
+    if (start.present) {
+      map['start'] = Variable<DateTime>(start.value);
+    }
+    if (samples.present) {
+      map['samples'] = Variable<int>(samples.value);
+    }
+    if (numbers.present) {
+      map['numbers'] = Variable<int>(numbers.value);
+    }
+    if (minValue.present) {
+      map['min_value'] = Variable<double>(minValue.value);
+    }
+    if (maxValue.present) {
+      map['max_value'] = Variable<double>(maxValue.value);
+    }
+    if (sumValue.present) {
+      map['sum_value'] = Variable<double>(sumValue.value);
+    }
+    if (lastJson.present) {
+      map['last_json'] = Variable<String>(lastJson.value);
+    }
+    if (lastAt.present) {
+      map['last_at'] = Variable<DateTime>(lastAt.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('HistoryRollupsCompanion(')
+          ..write('deviceId: $deviceId, ')
+          ..write('key: $key, ')
+          ..write('span: $span, ')
+          ..write('start: $start, ')
+          ..write('samples: $samples, ')
+          ..write('numbers: $numbers, ')
+          ..write('minValue: $minValue, ')
+          ..write('maxValue: $maxValue, ')
+          ..write('sumValue: $sumValue, ')
+          ..write('lastJson: $lastJson, ')
+          ..write('lastAt: $lastAt, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$OmniDatabase extends GeneratedDatabase {
   _$OmniDatabase(QueryExecutor e) : super(e);
   $OmniDatabaseManager get managers => $OmniDatabaseManager(this);
@@ -3811,9 +4474,14 @@ abstract class _$OmniDatabase extends GeneratedDatabase {
   late final $RoomsTable rooms = $RoomsTable(this);
   late final $DeviceHistoryTable deviceHistory = $DeviceHistoryTable(this);
   late final $HouseRecordsTable houseRecords = $HouseRecordsTable(this);
+  late final $HistoryRollupsTable historyRollups = $HistoryRollupsTable(this);
   late final Index deviceHistoryDevice = Index(
     'device_history_device',
     'CREATE INDEX device_history_device ON device_history (device_id, id)',
+  );
+  late final Index historyRollupsSpanStart = Index(
+    'history_rollups_span_start',
+    'CREATE INDEX history_rollups_span_start ON history_rollups (span, start)',
   );
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
@@ -3830,7 +4498,9 @@ abstract class _$OmniDatabase extends GeneratedDatabase {
     rooms,
     deviceHistory,
     houseRecords,
+    historyRollups,
     deviceHistoryDevice,
+    historyRollupsSpanStart,
   ];
 }
 
@@ -5950,6 +6620,331 @@ typedef $$HouseRecordsTableProcessedTableManager =
       HouseRow,
       PrefetchHooks Function()
     >;
+typedef $$HistoryRollupsTableCreateCompanionBuilder =
+    HistoryRollupsCompanion Function({
+      required String deviceId,
+      required String key,
+      required String span,
+      required DateTime start,
+      required int samples,
+      Value<int> numbers,
+      Value<double?> minValue,
+      Value<double?> maxValue,
+      Value<double?> sumValue,
+      required String lastJson,
+      required DateTime lastAt,
+      Value<int> rowid,
+    });
+typedef $$HistoryRollupsTableUpdateCompanionBuilder =
+    HistoryRollupsCompanion Function({
+      Value<String> deviceId,
+      Value<String> key,
+      Value<String> span,
+      Value<DateTime> start,
+      Value<int> samples,
+      Value<int> numbers,
+      Value<double?> minValue,
+      Value<double?> maxValue,
+      Value<double?> sumValue,
+      Value<String> lastJson,
+      Value<DateTime> lastAt,
+      Value<int> rowid,
+    });
+
+class $$HistoryRollupsTableFilterComposer
+    extends Composer<_$OmniDatabase, $HistoryRollupsTable> {
+  $$HistoryRollupsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get deviceId => $composableBuilder(
+    column: $table.deviceId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get key => $composableBuilder(
+    column: $table.key,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get span => $composableBuilder(
+    column: $table.span,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get start => $composableBuilder(
+    column: $table.start,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get samples => $composableBuilder(
+    column: $table.samples,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get numbers => $composableBuilder(
+    column: $table.numbers,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<double> get minValue => $composableBuilder(
+    column: $table.minValue,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<double> get maxValue => $composableBuilder(
+    column: $table.maxValue,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<double> get sumValue => $composableBuilder(
+    column: $table.sumValue,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get lastJson => $composableBuilder(
+    column: $table.lastJson,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get lastAt => $composableBuilder(
+    column: $table.lastAt,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$HistoryRollupsTableOrderingComposer
+    extends Composer<_$OmniDatabase, $HistoryRollupsTable> {
+  $$HistoryRollupsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get deviceId => $composableBuilder(
+    column: $table.deviceId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get key => $composableBuilder(
+    column: $table.key,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get span => $composableBuilder(
+    column: $table.span,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get start => $composableBuilder(
+    column: $table.start,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get samples => $composableBuilder(
+    column: $table.samples,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get numbers => $composableBuilder(
+    column: $table.numbers,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<double> get minValue => $composableBuilder(
+    column: $table.minValue,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<double> get maxValue => $composableBuilder(
+    column: $table.maxValue,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<double> get sumValue => $composableBuilder(
+    column: $table.sumValue,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get lastJson => $composableBuilder(
+    column: $table.lastJson,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get lastAt => $composableBuilder(
+    column: $table.lastAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$HistoryRollupsTableAnnotationComposer
+    extends Composer<_$OmniDatabase, $HistoryRollupsTable> {
+  $$HistoryRollupsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get deviceId =>
+      $composableBuilder(column: $table.deviceId, builder: (column) => column);
+
+  GeneratedColumn<String> get key =>
+      $composableBuilder(column: $table.key, builder: (column) => column);
+
+  GeneratedColumn<String> get span =>
+      $composableBuilder(column: $table.span, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get start =>
+      $composableBuilder(column: $table.start, builder: (column) => column);
+
+  GeneratedColumn<int> get samples =>
+      $composableBuilder(column: $table.samples, builder: (column) => column);
+
+  GeneratedColumn<int> get numbers =>
+      $composableBuilder(column: $table.numbers, builder: (column) => column);
+
+  GeneratedColumn<double> get minValue =>
+      $composableBuilder(column: $table.minValue, builder: (column) => column);
+
+  GeneratedColumn<double> get maxValue =>
+      $composableBuilder(column: $table.maxValue, builder: (column) => column);
+
+  GeneratedColumn<double> get sumValue =>
+      $composableBuilder(column: $table.sumValue, builder: (column) => column);
+
+  GeneratedColumn<String> get lastJson =>
+      $composableBuilder(column: $table.lastJson, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get lastAt =>
+      $composableBuilder(column: $table.lastAt, builder: (column) => column);
+}
+
+class $$HistoryRollupsTableTableManager
+    extends
+        RootTableManager<
+          _$OmniDatabase,
+          $HistoryRollupsTable,
+          RollupRow,
+          $$HistoryRollupsTableFilterComposer,
+          $$HistoryRollupsTableOrderingComposer,
+          $$HistoryRollupsTableAnnotationComposer,
+          $$HistoryRollupsTableCreateCompanionBuilder,
+          $$HistoryRollupsTableUpdateCompanionBuilder,
+          (
+            RollupRow,
+            BaseReferences<_$OmniDatabase, $HistoryRollupsTable, RollupRow>,
+          ),
+          RollupRow,
+          PrefetchHooks Function()
+        > {
+  $$HistoryRollupsTableTableManager(
+    _$OmniDatabase db,
+    $HistoryRollupsTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$HistoryRollupsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$HistoryRollupsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$HistoryRollupsTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> deviceId = const Value.absent(),
+                Value<String> key = const Value.absent(),
+                Value<String> span = const Value.absent(),
+                Value<DateTime> start = const Value.absent(),
+                Value<int> samples = const Value.absent(),
+                Value<int> numbers = const Value.absent(),
+                Value<double?> minValue = const Value.absent(),
+                Value<double?> maxValue = const Value.absent(),
+                Value<double?> sumValue = const Value.absent(),
+                Value<String> lastJson = const Value.absent(),
+                Value<DateTime> lastAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => HistoryRollupsCompanion(
+                deviceId: deviceId,
+                key: key,
+                span: span,
+                start: start,
+                samples: samples,
+                numbers: numbers,
+                minValue: minValue,
+                maxValue: maxValue,
+                sumValue: sumValue,
+                lastJson: lastJson,
+                lastAt: lastAt,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String deviceId,
+                required String key,
+                required String span,
+                required DateTime start,
+                required int samples,
+                Value<int> numbers = const Value.absent(),
+                Value<double?> minValue = const Value.absent(),
+                Value<double?> maxValue = const Value.absent(),
+                Value<double?> sumValue = const Value.absent(),
+                required String lastJson,
+                required DateTime lastAt,
+                Value<int> rowid = const Value.absent(),
+              }) => HistoryRollupsCompanion.insert(
+                deviceId: deviceId,
+                key: key,
+                span: span,
+                start: start,
+                samples: samples,
+                numbers: numbers,
+                minValue: minValue,
+                maxValue: maxValue,
+                sumValue: sumValue,
+                lastJson: lastJson,
+                lastAt: lastAt,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$HistoryRollupsTable, RollupRow>(table),
+                  BaseReferences<
+                    _$OmniDatabase,
+                    $HistoryRollupsTable,
+                    RollupRow
+                  >(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$HistoryRollupsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$OmniDatabase,
+      $HistoryRollupsTable,
+      RollupRow,
+      $$HistoryRollupsTableFilterComposer,
+      $$HistoryRollupsTableOrderingComposer,
+      $$HistoryRollupsTableAnnotationComposer,
+      $$HistoryRollupsTableCreateCompanionBuilder,
+      $$HistoryRollupsTableUpdateCompanionBuilder,
+      (
+        RollupRow,
+        BaseReferences<_$OmniDatabase, $HistoryRollupsTable, RollupRow>,
+      ),
+      RollupRow,
+      PrefetchHooks Function()
+    >;
 
 class $OmniDatabaseManager {
   final _$OmniDatabase _db;
@@ -5974,4 +6969,6 @@ class $OmniDatabaseManager {
       $$DeviceHistoryTableTableManager(_db, _db.deviceHistory);
   $$HouseRecordsTableTableManager get houseRecords =>
       $$HouseRecordsTableTableManager(_db, _db.houseRecords);
+  $$HistoryRollupsTableTableManager get historyRollups =>
+      $$HistoryRollupsTableTableManager(_db, _db.historyRollups);
 }

@@ -28,7 +28,8 @@ const Map<String, _Board> _boards = {
     pins: 'GPIO 0, 2, 4, 5, 12-15 any mode; 16 digital only; A0 (17) analog',
   ),
   'pico_w': (
-    fqbn: 'rp2040:rp2040:rpipicow',
+    // 1 MB of flash for LittleFS, where a wireless update is staged.
+    fqbn: 'rp2040:rp2040:rpipicow:flash=2097152_1048576',
     wifi: true,
     pins: 'GPIO 0-22 any mode; 26-28 also analog; 23, 24, 25, 29 belong to the radio',
   ),

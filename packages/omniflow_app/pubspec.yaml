@@ -23,6 +23,7 @@ dependencies:
     path: ../omniflow_engine
   path_provider: ^2.1.6
   share_plus: ^13.3.1
+  universal_ble: ^3.4.2
   url_launcher: ^6.3.2
 
 dev_dependencies:
@@ -35,4 +36,37 @@ flutter:
   assets:
     - assets/brand/
     - assets/firmware/
+    # The sample programs: the index, then one folder each, since an
+    # asset folder does not take in the folders inside it.
+    - assets/samples/
+    - assets/samples/blink/
+    - assets/samples/button_debounce/
+    - assets/samples/pir_motion/
+    - assets/samples/reed_switch/
+    - assets/samples/dht22/
+    - assets/samples/bme280/
+    - assets/samples/ds18b20/
+    - assets/samples/relay/
+    - assets/samples/ir_send/
+    - assets/samples/ir_receive/
+    - assets/samples/rf433/
+    - assets/samples/oled_ssd1306/
+    - assets/samples/lcd_i2c/
+    - assets/samples/neopixel/
+    - assets/samples/servo_sweep/
+    - assets/samples/ultrasonic/
+    - assets/samples/ldr_light/
+    - assets/samples/soil_moisture/
+    - assets/samples/gas_sensor/
+    - assets/samples/rotary_encoder/
+    - assets/samples/buzzer_melody/
+    - assets/samples/wifi_portal/
+    - assets/samples/mqtt/
+    - assets/samples/http_server/
+    - assets/samples/ota_update/
+    - assets/samples/deep_sleep/
+    - assets/samples/ble_beacon/
+    - assets/samples/nfc_rc522/
+    - assets/samples/sim800l_sms/
+    - assets/samples/ld2410_presence/
     - assets/tv_helper/

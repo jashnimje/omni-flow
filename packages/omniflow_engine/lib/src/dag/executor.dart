@@ -13,6 +13,7 @@ import 'flow_engine.dart' show payloadMatches, stateTriggerFires;
 import 'node_types.dart';
 import 'people_triggers.dart' show PeopleSource;
 import 'skips.dart' show failingPart;
+import 'sun.dart' show HomeLocation;
 import 'transformers.dart';
 import 'web_request.dart';
 
@@ -84,6 +85,22 @@ class CancelToken {
 }
 
 /// What actions do outside the executor. The engine supplies the real ones.
+/// Sends one message on a broker topic for the automation [flowId]:
+/// [broker] null is the default broker.
+typedef MqttPublisher = Future<void> Function({
+  String? broker,
+  required String topic,
+  required String payload,
+  bool retain,
+  int qos,
+  String? flowId,
+});
+
+/// Effects that know where each automation's home is, for sun windows.
+abstract interface class HomeSource {
+  HomeLocation? homeOf(String flowId);
+}
+
 abstract interface class FlowEffects {
   /// Runs a capability for the flow [flowId].
   Future<Map<String, Object?>?> invokeDevice(
@@ -289,6 +306,7 @@ class FlowRunner {
     this.webSecret,
     this.asks,
     this.onNode,
+    this.mqtt,
   }) {
     for (final n in flow.nodes) {
       final type = builtInNodeTypes[n.type];
@@ -312,6 +330,9 @@ class FlowRunner {
 
   /// Asks the person for ask steps. Without one an ask step fails.
   final AskBroker? asks;
+
+  /// Sends publish steps. Without one a publish step fails.
+  final MqttPublisher? mqtt;
 
   /// Told as each node starts waiting and as it finishes, with its status:
   /// `waiting`, `ran`, `failed` or `skipped`.
@@ -902,6 +923,42 @@ class FlowRunner {
             'body': reply.body,
           },
         };
+      case 'mqtt_publish':
+        final topic = '${renderer.render(c['topic'], context)}';
+        final raw = renderer.render(c['payload'], context);
+        final text = raw == null
+            ? ''
+            : raw is String
+            ? raw
+            : jsonEncode(raw);
+        final broker = c['broker'] as String?;
+        final retain = c['retain'] == true;
+        final qos = c['qos'] as int? ?? 1;
+        final sent = {
+          'topic': topic,
+          'broker': ?broker,
+          'retain': retain,
+          'qos': qos,
+        };
+        if (run.dryRun) {
+          return {
+            ...msg,
+            'result': {'dryRun': true, ...sent},
+          };
+        }
+        final publish = mqtt;
+        if (publish == null) {
+          throw StateError('this engine has no broker to send messages on');
+        }
+        await publish(
+          broker: broker,
+          topic: topic,
+          payload: text,
+          retain: retain,
+          qos: qos,
+          flowId: flow.id,
+        );
+        return {...msg, 'result': sent};
       case 'notify' || 'speak':
         final payload = Map<String, Object?>.from(
           renderer.render({...c, 'type': node.type}, context) as Map,
@@ -1096,6 +1153,10 @@ class FlowRunner {
         deviceStates: _effects.deviceStates,
         people: switch (_effects) {
           final PeopleSource s => s.people,
+          _ => null,
+        },
+        home: switch (_effects) {
+          final HomeSource s => s.homeOf(flow.id),
           _ => null,
         },
       );
